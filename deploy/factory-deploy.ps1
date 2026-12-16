@@ -44,6 +44,16 @@
     auto 读取 flash\<board>\manifest.toml 的 [flash] strategy，缺省按架构推断
     (arm32 -> partition, arm64 -> update)。
     partition 按 parameter.txt 的分区名逐个 di（含 -rootfs/-oem/-userdata）。
+    di 被拒/失败直接报错，不自动回退整包；需要整包请显式 -FlashStrategy update。
+
+.PARAMETER Boot
+    boot 变体名或镜像文件名（如 boot_emmc / boot_emmc.img），仅 ARM32 partition 生效。
+    含 / \ .. 或路径一律拒绝；未登记 md5、md5/sha256 不符、不存在均报错。
+    不传 = flash\<board>\boot-variants.toml 的 default。
+    整包模式只允许缺省 boot 变体（整包 update.img 装的是厂家原版 boot）。
+
+.PARAMETER ListBoot
+    列出板型的 boot 变体清单（不烧录，可只带 -Product 或单独使用）
 
 .PARAMETER FlashWaitSec
     自动等待板子进入 maskrom/loader 的超时（秒，默认 180）
@@ -89,6 +99,8 @@ param(
 
     [ValidateSet('auto', 'partition', 'update')]
     [string]$FlashStrategy = 'auto',
+    [string]$Boot = '',
+    [switch]$ListBoot,
     [int]$FlashWaitSec = 180,
     [int]$BootWaitSec = 180,
     [switch]$AutoSync,
@@ -108,7 +120,7 @@ if ($List) {
     exit 0
 }
 
-if (-not $Product) { throw "必须指定 -Product <folding|loader|truckcrane|grabber|reachstacker>" }
+if (-not $Product -and -not $ListBoot) { throw "必须指定 -Product <folding|loader|truckcrane|grabber|reachstacker>" }
 
 # ---- 产品表 ----
 $Products = @{
@@ -118,6 +130,95 @@ $Products = @{
     grabber      = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-grabber' }
     reachstacker = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-reachstacker' }
 }
+# ---- boot 变体清单解析（与主仓 firmware/<board>/boot-variants.toml 同 schema）----
+function Get-TomlTopValue {
+    param([string]$Path, [string]$Key)
+    if (-not (Test-Path -Path $Path)) { return '' }
+    $cur = ''
+    foreach ($line in Get-Content -Path $Path) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') { $cur = $Matches[1].Trim(); continue }
+        if ($cur -ne '') { continue }
+        if ($line -match ('^\s*' + [regex]::Escape($Key) + '\s*=\s*"(.*)"\s*$')) { return $Matches[1] }
+        if ($line -match ('^\s*' + [regex]::Escape($Key) + "\s*=\s*'(.*)'\s*$")) { return $Matches[1] }
+    }
+    return ''
+}
+
+function Get-TomlSectionMap {
+    param([string]$Path, [string]$Section)
+    $map = @{}
+    if (-not (Test-Path -Path $Path)) { return $map }
+    $cur = ''
+    foreach ($line in Get-Content -Path $Path) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') { $cur = $Matches[1].Trim(); continue }
+        if ($cur -ne $Section) { continue }
+        if ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*"(.*)"\s*$') { $map[$Matches[1]] = $Matches[2] }
+        elseif ($line -match "^\s*([A-Za-z0-9_]+)\s*=\s*'(.*)'\s*$") { $map[$Matches[1]] = $Matches[2] }
+    }
+    return $map
+}
+
+function Get-BootVariantNames {
+    param([string]$Path)
+    $names = @()
+    if (-not (Test-Path -Path $Path)) { return $names }
+    foreach ($line in Get-Content -Path $Path) {
+        if ($line -match '^\s*\[\s*variants\.([A-Za-z0-9_]+)\s*\]\s*$') { $names += $Matches[1] }
+    }
+    return $names
+}
+
+function Get-BootVariant {
+    param([string]$Path, [string]$Name)
+    if (-not (Test-Path -Path $Path)) { return $null }
+    $map = Get-TomlSectionMap -Path $Path -Section "variants.$Name"
+    if ($map.Count -eq 0) { return $null }
+    return $map
+}
+
+function Find-BootVariantByFile {
+    param([string]$Path, [string]$File)
+    foreach ($n in @(Get-BootVariantNames -Path $Path)) {
+        $v = Get-BootVariant -Path $Path -Name $n
+        if ($v -and $v['file'] -eq $File) { return $n }
+    }
+    return ''
+}
+
+function Get-BootVariantsAvailable {
+    param([string]$Path)
+    if (-not (Test-Path -Path $Path)) { return '无 boot-variants.toml' }
+    $items = @()
+    foreach ($n in @(Get-BootVariantNames -Path $Path)) {
+        $v = Get-BootVariant -Path $Path -Name $n
+        $items += "$n ($($v['file']))"
+    }
+    if ($items.Count -eq 0) { return '无' }
+    return ($items -join ', ')
+}
+
+if ($ListBoot) {
+    $boardsToList = @()
+    if ($Product) { $boardsToList += $Products[$Product].Board }
+    else {
+        Get-ChildItem -Path (Join-Path $RepoRoot 'flash') -Directory | ForEach-Object {
+            if (Test-Path (Join-Path $_.FullName 'boot-variants.toml')) { $boardsToList += $_.Name }
+        }
+    }
+    foreach ($b in $boardsToList) {
+        $vf = Join-Path $RepoRoot "flash\$b\boot-variants.toml"
+        if (-not (Test-Path $vf)) { throw "flash\$b 没有 boot-variants.toml" }
+        $dn = Get-TomlTopValue -Path $vf -Key 'default'
+        Write-Host "板型 $b boot 变体 (default: $dn):"
+        foreach ($n in @(Get-BootVariantNames -Path $vf)) {
+            $v = Get-BootVariant -Path $vf -Name $n
+            $mark = if ($n -eq $dn) { ' [default]' } else { '' }
+            Write-Host "  $n  $($v['file'])$mark  $($v['description'])"
+        }
+    }
+    exit 0
+}
+
 $p = $Products[$Product]
 $arch  = $p.Arch
 $board = $p.Board
@@ -391,6 +492,115 @@ function Test-ImageMd5 {
     Write-Ok '分区镜像 md5 校验通过'
 }
 
+# ---- 解析 parameter.txt 的分区 (name/size/offset) ----
+function Get-ParameterPartitions {
+    param([string]$Path)
+    $list = @()
+    if (-not (Test-Path -Path $Path)) { return $list }
+    $cmdline = Get-Content -Path $Path | Where-Object { $_ -match '^CMDLINE:' } | Select-Object -First 1
+    if (-not $cmdline) { return $list }
+    foreach ($m in [regex]::Matches($cmdline, '([^@,\s:]+)@([^\(,\s]+)\(([A-Za-z0-9_]+)(?::[^)]*)?\)')) {
+        $list += @{ Name = $m.Groups[3].Value; Size = $m.Groups[1].Value; Offset = $m.Groups[2].Value }
+    }
+    return $list
+}
+
+# ---- 校验 boot 变体 (存在 / md5sum.txt 登记 / md5 / 清单 md5+sha256) ----
+function Test-BootVariant {
+    param([string]$ImgDir, [string]$BoardDir, [string]$VariantFile, [string]$Name, [string]$File)
+    $path = Join-Path $ImgDir $File
+    if (-not (Test-Path -Path $path)) {
+        $alt = Join-Path $BoardDir $File
+        if (Test-Path -Path $alt) { $path = $alt }
+        else { throw "boot 镜像不存在: $File；可用变体: $(Get-BootVariantsAvailable -Path $VariantFile)" }
+    }
+    $sumsFile = Join-Path $ImgDir 'md5sum.txt'
+    if (-not (Test-Path -Path $sumsFile)) { $sumsFile = Join-Path $BoardDir 'md5sum.txt' }
+    $want = ''
+    if (Test-Path -Path $sumsFile) {
+        foreach ($line in Get-Content -Path $sumsFile) {
+            if ($line -notmatch '\S' -or $line -match '^\s*#') { continue }
+            $parts = $line -split '\s+', 2
+            if ($parts.Count -ge 2 -and $parts[1].Trim() -eq $File) { $want = $parts[0].ToLower(); break }
+        }
+    }
+    if (-not $want) {
+        throw "boot 镜像未在 md5sum.txt 登记: $File（拒绝烧录未登记镜像）；可用变体: $(Get-BootVariantsAvailable -Path $VariantFile)"
+    }
+    $got = (Get-FileHash -Path $path -Algorithm MD5).Hash.ToLower()
+    if ($got -ne $want) { throw "boot 镜像 md5 不匹配: $File（实际 $got / 期望 $want）" }
+    if ($Name) {
+        $v = Get-BootVariant -Path $VariantFile -Name $Name
+        if (-not $v) { throw "boot 变体清单缺少 [$Name]: $VariantFile" }
+        $vm = if ($v.ContainsKey('md5')) { $v['md5'].ToLower() } else { '' }
+        $vs = if ($v.ContainsKey('sha256')) { $v['sha256'].ToLower() } else { '' }
+        if (-not $vm) { throw "boot 变体清单 [$Name] 缺少 md5 字段: $VariantFile" }
+        if (-not $vs) { throw "boot 变体清单 [$Name] 缺少 sha256 字段: $VariantFile" }
+        if ($got -ne $vm) { throw "boot 变体清单 md5 不符: $Name ($File) 实际 $got / 期望 $vm" }
+        $gotSha = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLower()
+        if ($gotSha -ne $vs) { throw "boot 变体清单 sha256 不符: $Name ($File) 实际 $gotSha / 期望 $vs" }
+    }
+    return [pscustomobject]@{ Name = $Name; File = $File; Path = $path }
+}
+
+function Resolve-BootSelection {
+    param([string]$ImgDir, [string]$BoardDir, [string]$VariantFile, [string]$ManifestBoot, [string]$BootSel)
+    if ($BootSel) {
+        if ($BootSel -match '[\\/]' -or $BootSel -match '\.\.') {
+            throw "非法 -Boot '$BootSel': 只接受变体名或文件名（不接受路径、/、\、..）；可用变体: $(Get-BootVariantsAvailable -Path $VariantFile)"
+        }
+        if (Test-Path -Path $VariantFile) {
+            $v = Get-BootVariant -Path $VariantFile -Name $BootSel
+            if ($v) {
+                return (Test-BootVariant -ImgDir $ImgDir -BoardDir $BoardDir -VariantFile $VariantFile -Name $BootSel -File $v['file'])
+            }
+            $name = Find-BootVariantByFile -Path $VariantFile -File $BootSel
+            if ($name) {
+                $v = Get-BootVariant -Path $VariantFile -Name $name
+                return (Test-BootVariant -ImgDir $ImgDir -BoardDir $BoardDir -VariantFile $VariantFile -Name $name -File $v['file'])
+            }
+            throw "未知 boot 变体 '$BootSel'；可用变体: $(Get-BootVariantsAvailable -Path $VariantFile)"
+        }
+        return (Test-BootVariant -ImgDir $ImgDir -BoardDir $BoardDir -VariantFile $VariantFile -Name '' -File $BootSel)
+    }
+    if (Test-Path -Path $VariantFile) {
+        $dn = Get-TomlTopValue -Path $VariantFile -Key 'default'
+        if (-not $dn) { throw "boot 变体清单缺少 default: $VariantFile" }
+        $v = Get-BootVariant -Path $VariantFile -Name $dn
+        if (-not $v -or -not $v['file']) { throw "boot 变体清单 default='$dn' 缺少 file 字段: $VariantFile" }
+        return (Test-BootVariant -ImgDir $ImgDir -BoardDir $BoardDir -VariantFile $VariantFile -Name $dn -File $v['file'])
+    }
+    foreach ($c in @($ManifestBoot, 'boot_emmc.img', 'boot.img', 'boot_nand.img')) {
+        if (-not $c) { continue }
+        if ((Test-Path (Join-Path $ImgDir $c)) -or (Test-Path (Join-Path $BoardDir $c))) {
+            return (Test-BootVariant -ImgDir $ImgDir -BoardDir $BoardDir -VariantFile $VariantFile -Name '' -File $c)
+        }
+    }
+    throw "未找到 boot 镜像（候选: $ManifestBoot boot_emmc.img boot.img boot_nand.img）"
+}
+
+# ---- 烧完回读 boot 分区并比 sha256 ----
+function Readback-BootPartition {
+    param([string]$Tool, [string]$ImgPath, [string]$StartSector, [int]$Sectors)
+    Write-Host "  -> $(Split-Path -Leaf $Tool) RL $StartSector $Sectors <tmp> (boot 回读校验)"
+    if ($DryRun) { return }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rk-boot-" + [guid]::NewGuid().ToString('N'))
+    try {
+        $r = Invoke-Native -Exe $Tool -ArgList @('RL', $StartSector, "$Sectors", $tmp)
+        $r.Output | ForEach-Object { Write-Host "     $_" }
+        if ($r.Code -ne 0) { throw "boot 分区回读失败: upgrade_tool RL $StartSector $Sectors (exit $($r.Code))" }
+        if (-not (Test-Path -Path $tmp)) { throw "boot 分区回读失败: RL 未生成回读文件" }
+        $want = (Get-FileHash -Path $ImgPath -Algorithm SHA256).Hash.ToLower()
+        $got  = (Get-FileHash -Path $tmp -Algorithm SHA256).Hash.ToLower()
+        if ($got -ne $want) {
+            throw "boot 分区回读 sha256 不一致: 实际 $got / 期望 $want (RL $StartSector $Sectors, $(Split-Path -Leaf $ImgPath))"
+        }
+        Write-Ok "boot 分区回读校验通过: $(Split-Path -Leaf $ImgPath)"
+    } finally {
+        if (Test-Path -Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 Write-Host "=================================================================="
 Write-Host " 出厂部署: $Product ($arch / $board)"
 Write-Host " 设备目录: $DeviceDir"
@@ -477,60 +687,119 @@ if ($SkipFlash) {
     $loaderName = Get-TomlValue -Path $fwManifest -Section 'flash' -Key 'loader'
     if (-not $loaderName) { $loaderName = 'MiniLoaderAll.bin' }
     $loaderBin = Join-Path $imgDir $loaderName
+    $boardDir = Join-Path $RepoRoot "flash\$board"
+    $bootVariantsFile = Join-Path $boardDir 'boot-variants.toml'
+    $manifestBoot = Get-TomlValue -Path $fwManifest -Section 'flash' -Key 'boot'
 
-    # di 支持“-<分区名>”直接写未定义缩写的分区（-rootfs/-oem/-userdata…），
-    # 见 Rockchip Linux(GPT) 标准用法；这里按 parameter.txt 的 CMDLINE 顺序生成计划。
-    $paramFile = Join-Path $imgDir 'parameter.txt'
-    $paramParts = @()
-    if (Test-Path -Path $paramFile) {
-        $cmdlineLine = Get-Content -Path $paramFile | Where-Object { $_ -match '^CMDLINE:' } | Select-Object -First 1
-        if ($cmdlineLine) {
-            $paramParts = @([regex]::Matches($cmdlineLine, '\(([A-Za-z0-9_]+)(?::[^)]*)?\)') | ForEach-Object { $_.Groups[1].Value })
+    # 缺省单一源头: 有 boot-variants.toml 时以清单 default 为准; manifest [flash].boot 不一致即停
+    $defaultName = ''
+    $defaultFile = ''
+    if (Test-Path -Path $bootVariantsFile) {
+        $defaultName = Get-TomlTopValue -Path $bootVariantsFile -Key 'default'
+        if (-not $defaultName) { throw "boot 变体清单缺少 default: $bootVariantsFile" }
+        $dv = Get-BootVariant -Path $bootVariantsFile -Name $defaultName
+        if (-not $dv -or -not $dv['file']) { throw "boot 变体清单 default='$defaultName' 缺少 file 字段: $bootVariantsFile" }
+        $defaultFile = $dv['file']
+        if ($manifestBoot -and $manifestBoot -ne $defaultName -and $manifestBoot -ne $defaultFile) {
+            throw "flash\$board\manifest.toml [flash].boot='$manifestBoot' 与 boot-variants.toml default='$defaultName' ($defaultFile) 不一致；请修改其中一处使其一致"
         }
     }
 
-    $useUpdate = $strategy -ne 'partition'
+    if ($arch -eq 'arm64' -and $Boot) { throw "ARM64 板不支持 boot 变体 (-Boot '$Boot')" }
+
     $img = Join-Path $Artifacts "flash\$board\update.img"
 
     if ($strategy -eq 'partition') {
-        if ($paramParts.Count -eq 0) { throw "无法从 $paramFile 解析分区表，不能走 partition 策略" }
-        $bootName = Get-TomlValue -Path $fwManifest -Section 'flash' -Key 'boot'
-        if (-not $bootName) { $bootName = 'boot.img' }
-        $plan = @()
-        foreach ($name in $paramParts) {
-            $flag = if ($name -eq 'parameter') { '-p' } else { "-$name" }
-            $file = if ($name -eq 'parameter') { 'parameter.txt' } elseif ($name -eq 'boot') { $bootName } else { "$name.img" }
-            $f = Join-Path $imgDir $file
-            if (-not (Test-Path $f)) { throw "缺少分区镜像 $f — 先跑 .\deploy\lib\sync.ps1 --only flash" }
-            $plan += @{ Name = $name; Flag = $flag; File = $file }
-        }
-        if (-not (Test-Path $loaderBin)) { throw "缺少 $loaderBin — 先跑 .\deploy\lib\sync.ps1 --only flash" }
+        $selectedBoot = Resolve-BootSelection -ImgDir $imgDir -BoardDir $boardDir -VariantFile $bootVariantsFile -ManifestBoot $manifestBoot -BootSel $Boot
+        $bootLabel = if ($selectedBoot.Name) { $selectedBoot.Name } else { '(legacy)' }
+        Write-Ok "boot 变体: $bootLabel -> $($selectedBoot.File)"
         if (-not $DryRun) { Test-ImageMd5 -Dir $imgDir }
 
-        if (-not (Wait-Maskrom -Tool $tool -TimeoutSec $FlashWaitSec -DryRun:$DryRun)) {
-            throw "等待 maskrom 超时（$FlashWaitSec s）— 给板子断电重上电/按住 maskrom 键后重试"
-        }
+        $paramFile = Join-Path $imgDir 'parameter.txt'
+        if (-not (Test-Path -Path $paramFile)) { $paramFile = Join-Path $boardDir 'parameter.txt' }
+        $paramParts = @(Get-ParameterPartitions -Path $paramFile)
+        if ($paramParts.Count -eq 0) { throw "无法从 $paramFile 解析分区表，不能走 partition 策略" }
+        $bootPart = $paramParts | Where-Object { $_.Name -eq 'boot' } | Select-Object -First 1
+        if (-not $bootPart) { throw "parameter.txt 缺少 boot 分区: $paramFile" }
 
-        # maskrom 引导 + 逐分区
-        Invoke-Upgrade -Tool $tool -ArgList @('db', $loaderBin)
-        try {
-            foreach ($item in $plan) {
-                Invoke-Upgrade -Tool $tool -ArgList @('di', $item.Flag, (Join-Path $imgDir $item.File))
+        $plan = @()
+        foreach ($part in $paramParts) {
+            $name = $part.Name
+            $flag = if ($name -eq 'parameter') { '-p' } else { "-$name" }
+            $file = if ($name -eq 'parameter') { 'parameter.txt' } elseif ($name -eq 'boot') { $selectedBoot.File } else { "$name.img" }
+            $path = if ($name -eq 'boot') { $selectedBoot.Path } elseif ($name -eq 'parameter') { $paramFile } else { Join-Path $imgDir $file }
+            if (-not (Test-Path -Path $path)) {
+                $alt = Join-Path $boardDir $file
+                if (Test-Path -Path $alt) { $path = $alt }
+                else { throw "缺少分区镜像 $path — 先跑 .\deploy\lib\sync.ps1 --only flash" }
             }
+            if ($part.Size -match '^0x[0-9A-Fa-f]+$') {
+                $pbytes = [Convert]::ToInt64($part.Size.Substring(2), 16) * 512
+                if ($pbytes -gt 0) {
+                    $fsize = (Get-Item -Path $path).Length
+                    if ($fsize -gt $pbytes) { throw "镜像过大: $file ($fsize 字节) > 分区 $name ($pbytes 字节)" }
+                }
+            }
+            $plan += @{ Name = $name; Flag = $flag; File = $file; Path = $path }
+        }
+        $bootSecs = [int][math]::Ceiling((Get-Item -Path $selectedBoot.Path).Length / 512)
+
+        if ($DryRun) {
+            Write-Host "  -> 分区烧录计划 (parameter.txt: $paramFile)"
+            Write-Host "     upgrade_tool db $loaderBin"
+            foreach ($item in $plan) { Write-Host "     upgrade_tool di $($item.Flag) $($item.File)" }
+            Write-Host "     upgrade_tool RL $($bootPart.Offset) $bootSecs <tmp>  # boot 回读校验 ($($selectedBoot.File))"
+            Write-Host "     upgrade_tool rd"
+        } else {
+            if (-not (Test-Path -Path $loaderBin)) {
+                $altLoader = Join-Path $boardDir $loaderName
+                if (Test-Path -Path $altLoader) { $loaderBin = $altLoader }
+                else { throw "缺少 $loaderBin — 先跑 .\deploy\lib\sync.ps1 --only flash" }
+            }
+            if (-not (Wait-Maskrom -Tool $tool -TimeoutSec $FlashWaitSec -DryRun:$DryRun)) {
+                throw "等待 maskrom 超时（$FlashWaitSec s）— 给板子断电重上电/按住 maskrom 键后重试"
+            }
+            Invoke-Upgrade -Tool $tool -ArgList @('db', $loaderBin)
+            try {
+                foreach ($item in $plan) {
+                    Invoke-Upgrade -Tool $tool -ArgList @('di', $item.Flag, $item.Path)
+                }
+            } catch {
+                throw "分区烧录失败: $($_.Exception.Message)；不会自动回退整包 update.img，如确需整包请显式加 -FlashStrategy update（整包 update.img 装的是厂家原版 boot，不按变体清单）"
+            }
+            Readback-BootPartition -Tool $tool -ImgPath $selectedBoot.Path -StartSector $bootPart.Offset -Sectors $bootSecs
             Invoke-Upgrade -Tool $tool -ArgList @('rd') -AllowFail
-        } catch {
-            if ($_.Exception.Message -match '(?i)(invalid|unknown|unrecognized|usage|命令|no found|not found|check download item)') {
-                Write-Warn2 "di 长参数被当前 upgrade_tool 拒绝: $($_.Exception.Message)"
-                Write-Warn2 '自动回退整包 uf update.img'
-                $useUpdate = $true
+        }
+    } else {
+        # 整包只允许缺省 boot 变体; 显式非缺省 -> 报错
+        if ($Boot) {
+            if ($Boot -match '[\\/]' -or $Boot -match '\.\.') {
+                throw "非法 -Boot '$Boot': 只接受变体名或文件名（不接受路径、/、\、..）；可用变体: $(Get-BootVariantsAvailable -Path $bootVariantsFile)"
+            }
+            if (Test-Path -Path $bootVariantsFile) {
+                $vn = $Boot
+                if (-not (Get-BootVariant -Path $bootVariantsFile -Name $Boot)) {
+                    $vn = Find-BootVariantByFile -Path $bootVariantsFile -File $Boot
+                    if (-not $vn) { throw "未知 boot 变体 '$Boot'；可用变体: $(Get-BootVariantsAvailable -Path $bootVariantsFile)" }
+                }
+                if ($vn -ne $defaultName) {
+                    throw "整包模式只允许缺省 boot 变体: -Boot '$Boot' 对应 '$vn'，default='$defaultName'；整包 update.img 装的是厂家原版 boot，不按变体清单；如需按变体清单烧录请用 -FlashStrategy partition"
+                }
+                $sel = Resolve-BootSelection -ImgDir $imgDir -BoardDir $boardDir -VariantFile $bootVariantsFile -ManifestBoot $manifestBoot -BootSel $Boot
+                if ($sel.File -ne $defaultFile) {
+                    throw "整包模式只允许缺省 boot 变体: -Boot '$Boot' 解析为 '$($sel.File)'，default='$defaultName' ($defaultFile)"
+                }
             } else {
-                throw
+                $legacyDefault = if ($manifestBoot) { $manifestBoot } else { 'boot_emmc.img' }
+                $legacyName = [IO.Path]::GetFileNameWithoutExtension($legacyDefault)
+                if ($Boot -ne $legacyDefault -and $Boot -ne $legacyName) {
+                    throw "整包模式只允许缺省 boot 变体: -Boot '$Boot'，缺省 '$legacyDefault'；整包 update.img 装的是厂家原版 boot，不按变体清单"
+                }
             }
         }
-    }
+        Write-Warn2 '整包 update.img 装的是厂家原版 boot，不按变体清单'
 
-    if ($useUpdate) {
-        if (-not (Test-Path $img)) { throw "缺少固件 $img — 先跑 .\deploy\lib\sync.ps1 --only flash" }
+        if (-not (Test-Path -Path $img)) { throw "缺少固件 $img — 先跑 .\deploy\lib\sync.ps1 --only flash" }
 
         $md5Want = Get-TomlValue -Path $fwManifest -Section 'image' -Key 'md5'
         if ($md5Want) {
@@ -548,7 +817,7 @@ if ($SkipFlash) {
             throw "等待 maskrom/loader 超时（$FlashWaitSec s）— 检查 USB/驱动，或手动让板子进入 maskrom"
         }
         if ($arch -eq 'arm32') {
-            if (-not (Test-Path $loaderBin)) { throw "缺少 $loaderBin — 先跑 .\deploy\lib\sync.ps1 --only flash" }
+            if (-not (Test-Path -Path $loaderBin)) { throw "缺少 $loaderBin — 先跑 .\deploy\lib\sync.ps1 --only flash" }
             Invoke-Upgrade -Tool $tool -ArgList @('db', $loaderBin)
         }
         Invoke-Upgrade -Tool $tool -ArgList @('uf', $img)
