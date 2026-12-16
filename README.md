@@ -25,12 +25,55 @@ Windows (PowerShell, **管理员**):
 .\deploy\factory-deploy.ps1 -Product loader
 ```
 
+## Boot 变体（开机画面）
+
+RK3506 的 boot 分区镜像有多个变体（不同开机画面），清单 `flash/rk3506/boot-variants.toml` 是唯一源头，`default` 决定不传参数时用哪个。当前两个变体：`boot_emmc`（`boot_emmc.img`，现役默认带屏）与 `boot`（`boot.img`，厂家原版）。
+
+**登记新画面**（主仓 `rust_crane`）：
+
+```bash
+make boot-register SRC=<boot.img 路径> NAME=<变体名> DESC='说明' ORIGIN='来历'
+```
+
+脚本会校验 FIT 文件头（`d0 0d fe ed`）、boot 分区大小上限、更新 `md5sum.txt` 与 `boot-variants.toml`；同名不同内容需加 `FORCE=1` 才覆盖。
+
+**烧录时选变体**：
+
+```bash
+# Linux
+./deploy/factory-deploy.sh --product folding --boot boot_emmc   # 变体名或文件名均可
+./deploy/factory-deploy.sh --product folding --list-boot        # 列出可用变体
+# Windows (管理员)
+.\deploy\factory-deploy.ps1 -Product folding -Boot boot_emmc
+.\deploy\factory-deploy.ps1 -Product folding -ListBoot
+```
+
+不传 `--boot` / `-Boot` 时用清单 `default`。RK3506 缺省按 `parameter.txt` 分区烧录，烧完回读 boot 分区并比对 sha256。整包 `update.img` 装的是厂家原版 boot，**不按变体清单**，仅显式 `--strategy update` / `-FlashStrategy update` 时使用并给出警告；整包模式只允许缺省变体。ARM64 板不支持 boot 变体。
+
+**打 tag 后出包**（主仓 `rust_crane`）：
+
+```bash
+make release-tag TAG=vX.Y.Z
+```
+
+出包后发布仓的 `products/<product>-<arch>/usb/<product>-<arch>-vX.Y.Z/` 保存该版本 U 盘包。现场升级时把包拷到 U 盘根目录并命名为 `upgrade.tar.gz`（不是放在子目录里）。
+
+**按 tag 同步历史包**：
+
+```bash
+./deploy/lib/sync.sh --tag vX.Y.Z          # 只同步该 tag 的历史目录
+./deploy/lib/sync.sh --all-tags            # 全量（含全部历史 tag）
+./deploy/lib/sync.sh --verify --tag vX.Y.Z # 按同一范围校验
+```
+
+缺省 `sync.sh` 只同步 `flash/*` 与各产品当前文件（`products/<product>-<arch>/` 根及 `usb/` 根下的 `upgrade.tar.gz`、`upgrade.sha256`、`manifest.json`），跳过 `usb/` 下的历史 tag 目录。
+
 ## 目录
 
 ```
 product-release/
 ├── flash/                       ① 平台烧录文件（板型目录，镜像走 artifacts/）
-│   ├── rk3506/{manifest.toml,parameter.txt,md5sum.txt}      arm32
+│   ├── rk3506/{manifest.toml,parameter.txt,md5sum.txt,boot-variants.toml}  arm32
 │   └── rk3568-s962/manifest.toml                            arm64
 ├── tools/                       ② 烧录工具
 │   ├── linux/{upgrade_tool,rkdeveloptool}

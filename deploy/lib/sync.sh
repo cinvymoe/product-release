@@ -2,11 +2,13 @@
 # 制品通道同步 — 从内网 NAS 拉取大文件 (update.img / 产品运行时 / USB 升级包)
 #
 # 用法:
-#   ./deploy/lib/sync.sh                      # 全部同步 (按 ARTIFACTS_MANIFEST 清单)
+#   ./deploy/lib/sync.sh                      # 缺省: 固件 + 各产品当前文件 (跳过 usb/ 下历史 tag 目录)
+#   ./deploy/lib/sync.sh --tag v1.2.3         # 额外/只同步该 tag 的历史目录
+#   ./deploy/lib/sync.sh --all-tags           # 全量 (含所有历史 tag 目录)
 #   ./deploy/lib/sync.sh --only flash         # 只同步固件
-#   ./deploy/lib/sync.sh --only products      # 只同步产品运行时
+#   ./deploy/lib/sync.sh --only products      # 只同步产品运行时/当前文件
 #   ./deploy/lib/sync.sh --list               # 只列清单, 不下载
-#   ./deploy/lib/sync.sh --verify             # 只校验本地已有文件的 sha256
+#   ./deploy/lib/sync.sh --verify             # 按同一选择范围只校验本地已有文件的 sha256
 #
 # 制品来源 (优先级从高到低):
 #   1. $ARTIFACTS_URL         —— http(s)://host:8080/product-release / //host/share / file:///mnt/nas
@@ -31,20 +33,31 @@ MANIFEST="$ARTIFACTS_DIR/MANIFEST.sha256"
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 info() { echo -e "${YELLOW}$*${NC}"; }
 ok()   { echo -e "${GREEN}$*${NC}"; }
-die()  { echo -e "${RED}错误: $*${NC}" >&2; exit "${2:-1}"; }
+die()  { echo -e "${RED}错误: $1${NC}" >&2; exit "${2:-1}"; }
 
 ONLY=""
 LIST_ONLY=0
 VERIFY_ONLY=0
+TAG=""
+ALL_TAGS=0
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--only)   ONLY="${2:?--only 需要参数 flash|products}"; shift 2 ;;
-		--list)   LIST_ONLY=1; shift ;;
-		--verify) VERIFY_ONLY=1; shift ;;
-		-h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+		--only)     ONLY="${2:?--only 需要参数 flash|products}"; shift 2 ;;
+		--tag)      TAG="${2:?--tag 需要参数 vX.Y.Z}"; shift 2 ;;
+		--all-tags) ALL_TAGS=1; shift ;;
+		--list)     LIST_ONLY=1; shift ;;
+		--verify)   VERIFY_ONLY=1; shift ;;
+		-h|--help) sed -n '2,24p' "$0"; exit 0 ;;
 		*) die "未知参数: $1" 1 ;;
 	esac
 done
+case "$ONLY" in
+	""|flash|products) ;;
+	*) die "--only 只支持 flash|products: $ONLY" 1 ;;
+esac
+if [ -n "$TAG" ] && [ "$ALL_TAGS" -eq 1 ]; then
+	die "--tag 与 --all-tags 不能同时使用" 1
+fi
 
 # ---- 来源解析 ----
 NAS_CONF="$REPO_ROOT/artifacts/nas.conf"
@@ -82,14 +95,36 @@ fi
 mapfile -t LINES < <(grep -v '^\s*#' "$MANIFEST" | grep -v '^\s*$')
 [ "${#LINES[@]}" -gt 0 ] || die "清单为空: $MANIFEST" 1
 
+# usb/ 下的历史 tag 目录形如 products/<product>-<arch>/usb/<product>-<arch>-<tag>/...
+# 当前文件直接位于 usb/ 根 (upgrade.tar.gz / upgrade.sha256 / manifest.json)。
+is_usb_tag_path() {
+	local path="$1"
+	[[ "$path" =~ ^products/[^/]+/usb/[^/]+/ ]]
+}
+
+match_tag_path() {   # $1=path $2=tag；接受 vX.Y.Z 也接受完整目录名 <product>-<arch>-vX.Y.Z
+	local path="$1" tag="$2" prod dir
+	[[ "$path" =~ ^products/([^/]+)/usb/([^/]+)/ ]] || return 1
+	prod="${BASH_REMATCH[1]}"; dir="${BASH_REMATCH[2]}"
+	[ "$dir" = "$tag" ] && return 0
+	[ "$dir" = "$prod-$tag" ] && return 0
+	[[ "$dir" == *-"$tag" ]] && return 0
+	return 1
+}
+
 selected=()
 for line in "${LINES[@]}"; do
 	path="${line#*  }"
 	case "$ONLY" in
-		flash)    [[ "$path" == flash/* ]] && selected+=("$line") ;;
-		products) [[ "$path" == products/* ]] && selected+=("$line") ;;
-		*)        selected+=("$line") ;;
+		flash)    [[ "$path" == flash/* ]] || continue ;;
+		products) [[ "$path" == products/* ]] || continue ;;
 	esac
+	if [ -n "$TAG" ]; then
+		match_tag_path "$path" "$TAG" || continue
+	elif [ "$ALL_TAGS" -eq 0 ]; then
+		is_usb_tag_path "$path" && continue
+	fi
+	selected+=("$line")
 done
 
 if [ "$LIST_ONLY" -eq 1 ]; then
@@ -97,7 +132,7 @@ if [ "$LIST_ONLY" -eq 1 ]; then
 	exit 0
 fi
 
-[ "${#selected[@]}" -gt 0 ] || die "清单中没有匹配 --only=$ONLY 的条目" 1
+[ "${#selected[@]}" -gt 0 ] || die "清单中没有匹配选择范围 (--only=${ONLY:-all} --tag=${TAG:-none} --all-tags=$ALL_TAGS) 的条目" 1
 
 # ---- 校验 ----
 verify_one() {
