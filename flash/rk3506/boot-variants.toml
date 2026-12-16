@@ -1,0 +1,21 @@
+# RK3506 boot 分区镜像变体清单 (唯一源头)
+#
+# default: 不传 BOOT_IMG / --boot / -Boot 时使用的变体名。
+# 每条 [variants.<name>]: file / md5 / sha256 / description / origin。
+# 新增变体请用主仓 `make boot-register SRC=<路径> NAME=<名> DESC='…' ORIGIN='…'`。
+
+default = "boot_emmc"
+
+[variants.boot_emmc]
+file = "boot_emmc.img"
+md5 = "81135144a1a1f12ec7776f0ddb34d506"
+sha256 = "c75fa04059b4ee1a83c0e995c15aef076b6e397bdd41ae060f6f9a0bfedd25eb"
+description = "现役默认 SEEZOL/eMMC 带屏 boot（2026-08-23 SDK 构建；与 SDK 当前 output/firmware/boot.img 内核/设备树相同，仅 resource 画面不同）"
+origin = "RK3506 Linux SDK 构建（2026-08-23），SEEZOL 带屏；见 firmware/rk3506/image/boot_emmc.img"
+
+[variants.boot]
+file = "boot.img"
+md5 = "340e389ca06e15e70320c46720f11e63"
+sha256 = "104818a3b5eeaee1bbff7d2cc805245b3e7bf5c1e9a38266517c43249cd73c20"
+description = "2026-06-17 厂家原版 boot（内核/设备树较旧；整包 update.img 中装的即此版本）"
+origin = "厂家原版固件（2026-06-17）；见 firmware/rk3506/image/boot.img"
