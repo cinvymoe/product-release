@@ -19,3 +19,11 @@ md5 = "340e389ca06e15e70320c46720f11e63"
 sha256 = "104818a3b5eeaee1bbff7d2cc805245b3e7bf5c1e9a38266517c43249cd73c20"
 description = "2026-06-17 厂家原版 boot（内核/设备树较旧；整包 update.img 中装的即此版本）"
 origin = "厂家原版固件（2026-06-17）；见 firmware/rk3506/image/boot.img"
+
+[variants.igarreta]
+file = "boot_igarreta.img"
+md5 = "21ebc6056d4cb8bbb0278a49c44d5f15"
+sha256 = "7cf6d82482c13507f218cba91db5a593dcdc629a5787317ac1c0cf9636eaf688"
+description = "装载机 IGARRETA 开机画面（510 宽）：在 boot_emmc.img 上只重打资源包、换成 logo.bmp / logo_kernel.bmp，内核与设备树同 boot_emmc.img"
+origin = "scripts/build-boot-logo.sh 从 firmware/rk3506/image/boot_emmc.img 生成；见 ADR-044 与 PR #219"
+
