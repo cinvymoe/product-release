@@ -27,7 +27,7 @@ Windows (PowerShell, **管理员**):
 
 ## Boot 变体（开机画面）
 
-RK3506 的 boot 分区镜像有多个变体（不同开机画面），清单 `flash/rk3506/boot-variants.toml` 是唯一源头，`default` 决定不传参数时用哪个。当前两个变体：`boot_emmc`（`boot_emmc.img`，现役默认带屏）与 `boot`（`boot.img`，厂家原版）。
+RK3506 的 boot 分区镜像有多个变体（不同开机画面），清单 `flash/rk3506/boot-variants.toml` 是唯一源头，`default` 决定不传参数时用哪个。当前三个变体：`boot_emmc`（`boot_emmc.img`，现役默认带屏）、`boot`（`boot.img`，厂家原版）与 `igarreta`（`boot_igarreta.img`，装载机黑底 IGARRETA 画面，主仓 `BOOT_IMG=igarreta`）。
 
 **登记新画面**（主仓 `rust_crane`）：
 
