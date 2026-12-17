@@ -134,6 +134,14 @@ cp -r custom/example custom/acme
 
 共享根就是 `artifacts/` 的内容 —— `flash/` 与 `products/` 直接位于共享根下，**不是**仓库根。
 
+**HTTP 同步行为**：远端制品库文件更新后，已同步过的机器跑一次 `sync.sh` 就对。已有本地文件先按断点续传拉到 `<文件>.part` 临时文件并校验 sha256；校验不过（例如远端已换新，旧前缀 + 新尾部拼出来对不上）会自动删临时文件、不带 `-C -` 整份重下一次再校验，通过后原子改名到位；仍不过则退出码 3（`下载后 sha256 校验失败`），最多重下一次，不无限重试。`--verify` 仍只校验不下载。
+
+**同步回归自检**（单条命令，临时骨架 + `127.0.0.1` 假制品服务，不联网、不碰真 `artifacts/`）：
+
+```bash
+bash deploy/lib/sync-selftest.sh
+```
+
 ## 编码约定（Windows 脚本）
 
 `deploy/factory-deploy.ps1` 与 `deploy/lib/sync.ps1` **必须保存为 UTF-8 with BOM**。

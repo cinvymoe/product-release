@@ -278,7 +278,7 @@ A1_GOT="$(sha_of "$TMP/artifacts/flash/rk3506/image/a1.img" 2>/dev/null || echo 
 [ "$A1_GOT" = "$A1_WANT" ] || { A1_OK=0; A1_WHY="$A1_WHY sha=$A1_GOT(期望$A1_WANT)"; }
 grep -q '已同步并校验' <<<"$OUT" || { A1_OK=0; A1_WHY="$A1_WHY 输出缺「已同步并校验」"; }
 [ ! -e "$TMP/artifacts/products/demo/a1-product.tar.gz" ] || { A1_OK=0; A1_WHY="$A1_WHY --only flash 却下载了 products/"; }
-if [ "$A1_OK" -eq 1 ]; then pass "A1 远端变长续传失败后整份重下并校验 (rc=$RC)"; else fail "A1 远端变长:${A1_WHY}" "$OUT"; fi
+if [ "$A1_OK" -eq 1 ]; then pass "A1 远端变长续传失败后整份重下并校验 (rc=$RC; 输出: $(grep '已同步并校验' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A1 远端变长:${A1_WHY}" "$OUT"; fi
 
 # ---------------------------------------------------------------- A2 远端变短 (本地较大 -> 416)
 echo "--- A2 远端变短: 本地旧文件比远端大"
@@ -293,7 +293,7 @@ A2_WHY=""
 A2_GOT="$(sha_of "$TMP/artifacts/flash/rk3506/image/a2.img" 2>/dev/null || echo MISSING)"
 [ "$A2_GOT" = "$A2_WANT" ] || { A2_OK=0; A2_WHY="$A2_WHY sha=$A2_GOT(期望$A2_WANT)"; }
 grep -q '已同步并校验' <<<"$OUT" || { A2_OK=0; A2_WHY="$A2_WHY 输出缺「已同步并校验」"; }
-if [ "$A2_OK" -eq 1 ]; then pass "A2 远端变短经 416 回退整份重下 (rc=$RC)"; else fail "A2 远端变短:${A2_WHY}" "$OUT"; fi
+if [ "$A2_OK" -eq 1 ]; then pass "A2 远端变短经 416 回退整份重下 (rc=$RC; 输出: $(grep '已同步并校验' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A2 远端变短:${A2_WHY}" "$OUT"; fi
 
 # ---------------------------------------------------------------- A3 本地缺失
 echo "--- A3 本地缺失"
@@ -307,7 +307,7 @@ A3_WHY=""
 A3_GOT="$(sha_of "$TMP/artifacts/flash/rk3506/image/a3.img" 2>/dev/null || echo MISSING)"
 [ "$A3_GOT" = "$A3_WANT" ] || { A3_OK=0; A3_WHY="$A3_WHY sha=$A3_GOT(期望$A3_WANT)"; }
 grep -q '已同步并校验' <<<"$OUT" || { A3_OK=0; A3_WHY="$A3_WHY 输出缺「已同步并校验」"; }
-if [ "$A3_OK" -eq 1 ]; then pass "A3 本地缺失整份下载 (rc=$RC)"; else fail "A3 本地缺失:${A3_WHY}" "$OUT"; fi
+if [ "$A3_OK" -eq 1 ]; then pass "A3 本地缺失整份下载 (rc=$RC; 输出: $(grep '已同步并校验' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A3 本地缺失:${A3_WHY}" "$OUT"; fi
 
 # ---------------------------------------------------------------- A4 本地已正确 (不重下) + A6 --verify 正确态
 echo "--- A4 本地已正确: 不重下"
@@ -325,7 +325,7 @@ A4_WHY=""
 grep -q '已是最新' <<<"$OUT" || { A4_OK=0; A4_WHY="$A4_WHY 输出缺「已是最新」"; }
 A4_DELTA=$((A4_AFTER - A4_BEFORE))
 [ "$A4_DELTA" -eq 0 ] || { A4_OK=0; A4_WHY="$A4_WHY 该文件新增请求=$A4_DELTA(期望0)"; }
-if [ "$A4_OK" -eq 1 ]; then pass "A4 本地已正确跳过且 0 请求 (rc=$RC)"; else fail "A4 本地已正确:${A4_WHY}" "$OUT"; fi
+if [ "$A4_OK" -eq 1 ]; then pass "A4 本地已正确跳过且 0 请求 (rc=$RC; 输出: $(grep '已是最新' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A4 本地已正确:${A4_WHY}" "$OUT"; fi
 
 echo "--- A6a --verify 正确态: 只校验不下载"
 run_sync --only flash --verify
@@ -336,7 +336,7 @@ A6A_WHY=""
 grep -q '校验通过' <<<"$OUT" || { A6A_OK=0; A6A_WHY="$A6A_WHY 输出缺「校验通过」"; }
 A6A_DELTA=$((A6A_AFTER - A4_AFTER))
 [ "$A6A_DELTA" -eq 0 ] || { A6A_OK=0; A6A_WHY="$A6A_WHY 新增请求=$A6A_DELTA(期望0)"; }
-if [ "$A6A_OK" -eq 1 ]; then pass "A6a --verify 正确态 EXIT 0 且 0 请求"; else fail "A6a --verify 正确态:${A6A_WHY}" "$OUT"; fi
+if [ "$A6A_OK" -eq 1 ]; then pass "A6a --verify 正确态 EXIT 0 且 0 请求 (输出: $(grep '校验通过' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A6a --verify 正确态:${A6A_WHY}" "$OUT"; fi
 
 # ---------------------------------------------------------------- A5 远端内容真坏 (有界重试, EXIT 3)
 echo "--- A5 远端内容与清单不符 (真坏)"
@@ -355,7 +355,7 @@ grep -q '校验失败' <<<"$OUT" || { A5_OK=0; A5_WHY="$A5_WHY 输出缺「校�
 if [ "$A5_REQS" -lt 1 ] || [ "$A5_REQS" -gt 3 ]; then A5_OK=0; A5_WHY="$A5_WHY 该文件请求次数=$A5_REQS(期望1..3有界)"; fi
 [ ! -e "$TMP/artifacts/flash/rk3506/image/a5.img.part" ] || { A5_OK=0; A5_WHY="$A5_WHY 残留 .part 临时文件"; }
 [ ! -e "$TMP/artifacts/flash/rk3506/image/a5.img" ] || { A5_OK=0; A5_WHY="$A5_WHY 坏文件留在正式路径"; }
-if [ "$A5_OK" -eq 1 ]; then pass "A5 真坏退出码 3、有界请求 (rc=$RC, 请求=$A5_REQS)"; else fail "A5 真坏:${A5_WHY}" "$OUT"; fi
+if [ "$A5_OK" -eq 1 ]; then pass "A5 真坏退出码 3、有界请求 (rc=$RC, 请求=$A5_REQS; 输出: $(grep '校验失败' <<<"$OUT" | tail -n 1 | sed 's/^[[:space:]]*//'))"; else fail "A5 真坏:${A5_WHY}" "$OUT"; fi
 
 # ---------------------------------------------------------------- A6b --verify 缺失态
 echo "--- A6b --verify 缺失态: 非 0 且无 GET"
@@ -370,7 +370,7 @@ A6B_WHY=""
 grep -q '缺失' <<<"$OUT" || { A6B_OK=0; A6B_WHY="$A6B_WHY 输出缺「缺失」"; }
 A6B_DELTA=$((A6B_AFTER - A6B_BEFORE))
 [ "$A6B_DELTA" -eq 0 ] || { A6B_OK=0; A6B_WHY="$A6B_WHY 新增请求=$A6B_DELTA(期望0)"; }
-if [ "$A6B_OK" -eq 1 ]; then pass "A6b --verify 缺失态 EXIT=$RC 且 0 请求"; else fail "A6b --verify 缺失态:${A6B_WHY}" "$OUT"; fi
+if [ "$A6B_OK" -eq 1 ]; then pass "A6b --verify 缺失态 EXIT=$RC 且 0 请求 (输出: $(grep '缺失' <<<"$OUT" | sed 's/^[[:space:]]*//' | tail -n 1))"; else fail "A6b --verify 缺失态:${A6B_WHY}" "$OUT"; fi
 
 echo ""
 echo "汇总: PASS=$PASS FAIL=$FAIL"

@@ -21,6 +21,10 @@
 # HTTP 与 SMB 两条通道都可用, 数据是同一份目录。
 #
 # 校验: artifacts/MANIFEST.sha256 逐行 "<sha256>  <相对路径>", 与 rsync/scp 后实测比对。
+# 同步行为 (HTTP): 远端文件更新后跑一次就对 —— 已有本地文件先尝试续传 (curl -C -) 到
+#   <文件>.part 临时文件并校验 sha256; 校验不过自动删临时文件、不带 -C - 整份重下一次再校验,
+#   通过后原子改名到位; 仍不过报「下载后 sha256 校验失败」并以退出码 3 退出 (最多重下一次, 不无限重试)。
+# 自检: bash deploy/lib/sync-selftest.sh  (临时骨架 + 127.0.0.1 假制品服务, 不碰真 artifacts/、不联网)
 # 退出码: 0 成功 / 1 参数或清单错误 / 2 下载失败 / 3 校验失败
 
 set -uo pipefail
@@ -47,7 +51,7 @@ while [ $# -gt 0 ]; do
 		--all-tags) ALL_TAGS=1; shift ;;
 		--list)     LIST_ONLY=1; shift ;;
 		--verify)   VERIFY_ONLY=1; shift ;;
-		-h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,29p' "$0"; exit 0 ;;
 		*) die "未知参数: $1" 1 ;;
 	esac
 done
@@ -163,25 +167,48 @@ fail=0
 if [[ "$SRC" == http://* || "$SRC" == https://* ]]; then
 	command -v curl >/dev/null || die "需要 curl" 1
 	base="${SRC%/}"
+	checksum_fail=0
 	for line in "${selected[@]}"; do
 		want="${line%%  *}"; rel="${line#*  }"
+		dest="$ARTIFACTS_DIR/$rel"
+		part="$dest.part"
 		if verify_one "$want" "$rel" >/dev/null 2>&1; then
 			echo "  · $rel 已是最新"; continue
 		fi
-		mkdir -p "$ARTIFACTS_DIR/$(dirname "$rel")"
-		# 先试断点续传 (服务端支持 Range); 失败则删掉重下一次。
-		# 本地文件比远端大时 curl -C - 会拿到 416, 正是靠这条重下兜底。
-		if curl -fS --retry 3 --retry-delay 2 -C - -o "$ARTIFACTS_DIR/$rel" "$base/$rel" 2>/dev/null; then
-			echo "  ✓ $rel"
-		else
-			rm -f "$ARTIFACTS_DIR/$rel"
-			if curl -fS --retry 3 --retry-delay 2 -o "$ARTIFACTS_DIR/$rel" "$base/$rel" 2>/dev/null; then
+		mkdir -p "$(dirname "$dest")"
+		rm -f "$part"
+		# 首次尝试: 已有本地文件时拷到临时文件作为续传基底 (curl -C -)。
+		# 远端换新后"旧前缀 + 新尾部"校验必然不过 -> 删临时文件整份重下一次。
+		if [ -f "$dest" ]; then cp -f "$dest" "$part"; fi
+		if curl -fS --retry 3 --retry-delay 2 -C - -o "$part" "$base/$rel" 2>/dev/null; then
+			got="$(sha256sum "$part" 2>/dev/null | awk '{print $1}')"
+			if [ "$got" = "$want" ]; then
+				mv -f "$part" "$dest"
 				echo "  ✓ $rel"
-			else
-				echo "  ✗ $rel"; fail=1
+				continue
 			fi
 		fi
+		# 续传/首次下载校验不过 (或 curl 失败, 如远端变短拿到 416):
+		# 删临时文件, 不带 -C - 整份重下一次并再校验; 通过后原子改名到位。
+		rm -f "$part"
+		if curl -fS --retry 3 --retry-delay 2 -o "$part" "$base/$rel" 2>/dev/null; then
+			got="$(sha256sum "$part" 2>/dev/null | awk '{print $1}')"
+			if [ "$got" = "$want" ]; then
+				mv -f "$part" "$dest"
+				echo "  ✓ $rel"
+				continue
+			fi
+			rm -f "$part" "$dest"
+			echo "  ✗ $rel (下载后 sha256 校验失败)"
+			checksum_fail=1
+		else
+			rm -f "$part"
+			echo "  ✗ $rel"
+			fail=1
+		fi
 	done
+	[ "$fail" -eq 0 ] || die "部分文件下载失败" 2
+	[ "$checksum_fail" -eq 0 ] || die "下载后 sha256 校验失败" 3
 elif [[ "$SRC" == smb://* || "$SRC" == //* ]]; then
 	command -v smbclient >/dev/null || die "需要 smbclient (apt install smbclient)" 1
 	share="$SRC"; [ "${share#//}" = "$share" ] && share="//${SRC#smb://}"
