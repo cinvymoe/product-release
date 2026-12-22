@@ -9,6 +9,8 @@
 #   ./deploy/factory-deploy.sh --list
 #   ./deploy/factory-deploy.sh --product folding --list-boot
 #   ./deploy/factory-deploy.sh --product folding --strategy update --boot boot_emmc
+#   ./deploy/factory-deploy.sh --product truckcrane --list-load-charts
+#   ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
 #
 # 七步（与交付流程图一致）:
 #   1 校验制品 (sync.sh --verify)
@@ -21,6 +23,12 @@
 #
 # boot 变体: --boot <变体名或文件名>；不传=flash/<board>/boot-variants.toml 的 default。
 # 整包 update.img 装的是厂家原版 boot，不按变体清单；整包模式只允许缺省 boot 变体。
+#
+# 载荷表工况 (仅 truckcrane):
+#   --list-load-charts  只读列出 products/truckcrane-arm32/load-charts/ 可选工况 (不需要制品/设备/adb)
+#   --load-charts <k1,k2>  按代号多选; 不传时交互终端弹编号菜单(回车=default)，非交互/--yes 取 default
+#   出厂部署在 custom 覆盖后、自启前生成并逐文件推送 truck_crane_load_charts.toml 与
+#   truck_crane_working_condition.toml (selected_key=用户顺序第一项; 表按 key 字典序)
 #
 # 退出码: 0 成功 / 1 参数或前置失败 / 2 烧录失败 / 3 部署失败 / 4 验收失败
 
@@ -51,6 +59,7 @@ ALL_PRODUCTS="folding loader truckcrane grabber reachstacker"
 
 PRODUCT=""; SKIP_FLASH=0; SKIP_VERIFY=0; DRY_RUN=0; CUSTOM=""; YES=0
 BOOT_SEL=""; STRATEGY="auto"; LIST_BOOT=0
+LIST_LOAD_CHARTS=0; LOAD_CHARTS_SET=0; LOAD_CHARTS_RAW=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--product|-p)   PRODUCT="${2:?--product 需要参数}"; shift 2 ;;
@@ -58,12 +67,16 @@ while [ $# -gt 0 ]; do
 		--boot)         BOOT_SEL="${2:?--boot 需要变体名或文件名}"; shift 2 ;;
 		--strategy)     STRATEGY="${2:?--strategy 需要 auto|partition|update}"; shift 2 ;;
 		--list-boot)    LIST_BOOT=1; shift ;;
+		--list-load-charts) LIST_LOAD_CHARTS=1; shift ;;
+		--load-charts)
+			[ $# -ge 2 ] || die "--load-charts 需要代号 (逗号分隔)" 1
+			LOAD_CHARTS_RAW="$2"; LOAD_CHARTS_SET=1; shift 2 ;;
 		--skip-flash)   SKIP_FLASH=1; shift ;;
 		--skip-verify)  SKIP_VERIFY=1; shift ;;
 		--dry-run|-n)   DRY_RUN=1; shift ;;
 		--yes|-y)       YES=1; shift ;;
 		--list)         printf '%s\n' $ALL_PRODUCTS; exit 0 ;;
-		-h|--help)      sed -n '2,29p' "$0"; exit 0 ;;
+		-h|--help)      sed -n '2,33p' "$0"; exit 0 ;;
 		*)              die "未知参数: $1" 1 ;;
 	esac
 done
@@ -119,10 +132,385 @@ variants_available() {
 	echo "${out:-无}"
 }
 
+# ---- 载荷表库 (truckcrane: products/truckcrane-arm32/load-charts; python3 标准库解析/校验/生成) ----
+LOAD_CHARTS_LIB="$REPO_ROOT/products/truckcrane-arm32/load-charts"
 
-[ -n "$PRODUCT" ] || [ "$LIST_BOOT" = "1" ] || die "必须指定 --product <$(echo $ALL_PRODUCTS | tr ' ' '|')>"
+load_charts_py() {
+	python3 - "$@" <<'PY'
+import sys
+import os
+import re
+import hashlib
+import tomllib
+
+
+class LibError(Exception):
+    pass
+
+
+def die(msg):
+    sys.stderr.write("错误: " + msg + "\n")
+    sys.exit(1)
+
+
+NUM_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+REQUIRED = [
+    "key", "file", "model", "name_zh", "name_en", "unit",
+    "hook_deducted", "hook_note", "origin", "sha256", "kind",
+]
+STRING_FIELDS = [
+    "key", "file", "model", "name_zh", "name_en", "unit",
+    "hook_note", "origin", "sha256", "kind",
+]
+
+
+def parse_num(token, what):
+    if not NUM_RE.match(token):
+        raise LibError(f"{what} 不是数字: {token!r}")
+    val = float(token)
+    if val != val or val in (float("inf"), float("-inf")):
+        raise LibError(f"{what} 不是有限数字: {token!r}")
+    return val
+
+
+def parse_csv(path, key):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        raise LibError(f"无法读取 CSV {key}: {e}")
+    except UnicodeDecodeError as e:
+        raise LibError(f"CSV {key} 不是有效 UTF-8: {e}")
+    radii_tokens = []
+    rows = []
+    have_header = False
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        cells = [c.strip() for c in line.split(",")]
+        if not have_header:
+            if cells[0] != "L/R(m)":
+                raise LibError(f"CSV {key} 第 {lineno} 行表头首列应为 L/R(m)，实际 {cells[0]!r}")
+            if len(cells) < 2:
+                raise LibError(f"CSV {key} 表头缺少幅度列")
+            prev = None
+            for idx, tok in enumerate(cells[1:], 2):
+                if tok == "":
+                    raise LibError(f"CSV {key} 表头第 {idx} 列幅度为空")
+                v = parse_num(tok, f"CSV {key} 表头幅度")
+                if v <= 0:
+                    raise LibError(f"CSV {key} 表头幅度必须 > 0: {tok}")
+                if prev is not None and v <= prev:
+                    raise LibError(f"CSV {key} 表头半径必须严格递增: {radii_tokens[-1]} -> {tok}")
+                prev = v
+                radii_tokens.append(tok)
+            have_header = True
+            continue
+        if cells[0] == "":
+            raise LibError(f"CSV {key} 第 {lineno} 行臂长为空")
+        boom_tok = cells[0]
+        boom = parse_num(boom_tok, f"CSV {key} 第 {lineno} 行臂长")
+        if boom <= 0:
+            raise LibError(f"CSV {key} 第 {lineno} 行臂长必须 > 0: {boom_tok}")
+        if rows and boom <= rows[-1][0]:
+            raise LibError(f"CSV {key} 臂长必须严格递增: 第 {lineno} 行 {boom_tok} <= 上一行 {rows[-1][1]}")
+        if len(cells) - 1 > len(radii_tokens):
+            raise LibError(f"CSV {key} 第 {lineno} 行列数 ({len(cells)}) 超过表头列数 ({len(radii_tokens) + 1})")
+        points = []
+        for i, tok in enumerate(cells[1:]):
+            if tok == "":
+                continue
+            load = parse_num(tok, f"CSV {key} 第 {lineno} 行载荷")
+            if load <= 0:
+                raise LibError(f"CSV {key} 第 {lineno} 行载荷必须 > 0: {tok}")
+            points.append((radii_tokens[i], tok))
+        if len(points) < 2:
+            raise LibError(f"CSV {key} 第 {lineno} 行有效载荷点 < 2 ({len(points)})")
+        rows.append((boom, boom_tok, points))
+    if not have_header:
+        raise LibError(f"CSV {key} 没有表头行")
+    if len(rows) < 2:
+        raise LibError(f"CSV {key} 数据行 < 2 ({len(rows)})")
+    return rows
+
+
+def load_library(libdir):
+    manifest_path = os.path.join(libdir, "load-charts.toml")
+    if not os.path.isdir(libdir):
+        raise LibError(f"缺少载荷表库目录: {libdir}")
+    if not os.path.isfile(manifest_path):
+        raise LibError(f"缺少载荷表库清单: {manifest_path}")
+    try:
+        with open(manifest_path, "rb") as f:
+            doc = tomllib.load(f)
+    except Exception as e:
+        raise LibError(f"解析 {manifest_path} 失败: {e}")
+    charts_raw = doc.get("charts")
+    if not isinstance(charts_raw, dict) or not charts_raw:
+        raise LibError(f"{manifest_path} 缺少 [charts.<key>] 条目")
+    default = doc.get("default")
+    if not isinstance(default, list) or not default:
+        raise LibError(f"{manifest_path} 缺少非空 default 列表")
+    charts = {}
+    order = []
+    for section_key, raw in charts_raw.items():
+        if not isinstance(raw, dict):
+            raise LibError(f"[charts.{section_key}] 不是表")
+        missing = [f for f in REQUIRED if f not in raw]
+        if missing:
+            raise LibError(f"[charts.{section_key}] 缺少字段: {', '.join(missing)}")
+        for field in STRING_FIELDS:
+            if not isinstance(raw[field], str) or not raw[field].strip():
+                raise LibError(f"[charts.{section_key}] 字段 {field} 必须是非空字符串")
+        if not isinstance(raw["hook_deducted"], bool):
+            raise LibError(f"[charts.{section_key}] 字段 hook_deducted 必须是布尔值 true/false")
+        key = raw["key"]
+        if key != section_key:
+            raise LibError(f"[charts.{section_key}] key='{key}' 与节名不一致")
+        if key in ("", ".", "..") or "/" in key or "\\" in key or ".." in key or "," in key or any(ch.isspace() for ch in key):
+            raise LibError(f"[charts.{section_key}] 非法 key: {key!r}")
+        file_name = raw["file"]
+        if file_name in ("", ".", "..") or "/" in file_name or "\\" in file_name or ".." in file_name:
+            raise LibError(f"[charts.{key}] 非法 file: {file_name!r}")
+        csv_path = os.path.join(libdir, file_name)
+        if not os.path.isfile(csv_path):
+            raise LibError(f"[charts.{key}] CSV 不存在: {file_name}")
+        sha = raw["sha256"]
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", sha):
+            raise LibError(f"[charts.{key}] sha256 格式非法: {sha!r}")
+        try:
+            with open(csv_path, "rb") as f:
+                got = hashlib.sha256(f.read()).hexdigest()
+        except OSError as e:
+            raise LibError(f"[charts.{key}] 无法读取 CSV {file_name}: {e}")
+        if got != sha.lower():
+            raise LibError(f"[charts.{key}] CSV sha256 不匹配: 期望 {sha.lower()} 实际 {got}")
+        if raw["unit"] != "t":
+            raise LibError(f"[charts.{key}] unit 必须为 t，实际 {raw['unit']!r}")
+        rows = parse_csv(csv_path, key)
+        charts[key] = {
+            "key": key,
+            "file": file_name,
+            "model": raw["model"],
+            "name_zh": raw["name_zh"],
+            "name_en": raw["name_en"],
+            "unit": raw["unit"],
+            "hook_deducted": raw["hook_deducted"],
+            "hook_note": raw["hook_note"],
+            "origin": raw["origin"],
+            "sha256": sha.lower(),
+            "kind": raw["kind"],
+            "rows": rows,
+            "csv_path": csv_path,
+        }
+        order.append(key)
+    seen_default = set()
+    for d in default:
+        if not isinstance(d, str) or d not in charts:
+            raise LibError(f"default 包含未知代号: {d!r}；可用代号: {', '.join(order)}")
+        if d in seen_default:
+            raise LibError(f"default 存在重复代号: {d!r}")
+        seen_default.add(d)
+    return {
+        "path": libdir,
+        "manifest": manifest_path,
+        "default": list(default),
+        "charts": charts,
+        "order": order,
+    }
+
+
+def origin_summary(text, limit=72):
+    s = " ".join(text.split())
+    if len(s) <= limit:
+        return s
+    return s[:limit - 1] + "…"
+
+
+def cmd_list(libdir):
+    lib = load_library(libdir)
+    print(f"载荷表库: {libdir} (default: {', '.join(lib['default'])})")
+    for i, key in enumerate(lib["order"], 1):
+        c = lib["charts"][key]
+        tags = []
+        tags.append("默认" if key in lib["default"] else "非默认")
+        if c["kind"] == "sample":
+            tags.append("测试样本")
+        else:
+            tags.append(c["kind"])
+        tags.append("未扣吊钩重" if not c["hook_deducted"] else "已扣吊钩重")
+        print(f"  {i}. {key}  [{'] ['.join(tags)}]  {c['model']}  {c['name_zh']} / {c['name_en']}")
+        print(f"     hook_note: {c['hook_note']}")
+        print(f"     origin: {origin_summary(c['origin'])}")
+
+
+def available_text(lib):
+    return ", ".join(
+        f"{k} ({lib['charts'][k]['name_zh']} / {lib['charts'][k]['name_en']})"
+        for k in lib["order"]
+    )
+
+
+def resolve_keys(lib, raw, allow_tokens):
+    avail = available_text(lib)
+    if raw is None or raw.strip() == "":
+        raise LibError(f"载荷表选择为空；可用代号: {avail}；用法: --load-charts <k1,k2>（逗号分隔，不带空项）")
+    tokens = [t.strip() for t in raw.split(",")]
+    keys = []
+    seen = set()
+    for tok in tokens:
+        if tok == "":
+            raise LibError(f"载荷表选择含空元素: {raw!r}；可用代号: {avail}；用法: --load-charts <k1,k2>（逗号分隔，不带空项）")
+        if "/" in tok or "\\" in tok or ".." in tok:
+            raise LibError(f"非法载荷表代号 {tok!r}（不接受 /、\\、..）；可用代号: {avail}")
+        if allow_tokens and re.fullmatch(r"[0-9]+", tok):
+            idx = int(tok)
+            if idx < 1 or idx > len(lib["order"]):
+                raise LibError(f"编号超出范围: {tok} (可选 1-{len(lib['order'])} 或代号)；可用代号: {avail}")
+            key = lib["order"][idx - 1]
+        else:
+            if tok not in lib["charts"]:
+                raise LibError(f"未知载荷表代号 {tok!r}；可用代号: {avail}")
+            key = tok
+        if key in seen:
+            raise LibError(f"重复载荷表代号 {key!r}；每个工况只能选一次；可用代号: {avail}")
+        seen.add(key)
+        keys.append(key)
+    return keys
+
+
+def toml_escape(s):
+    out = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append("\\u%04X" % ord(ch))
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def generate(lib, keys, outdir):
+    for k in keys:
+        if k not in lib["charts"]:
+            raise LibError(f"内部错误: 未知载荷表代号 {k!r}")
+    selected_key = keys[0]
+    sorted_keys = sorted(keys)
+    selected_list = ",".join(keys)
+    hook_warning = any(not lib["charts"][k]["hook_deducted"] for k in keys)
+    lines = [
+        "# 油压汽车吊载荷表 (臂长 × 幅度 → 额定载荷)",
+        "#",
+        "# 本文件由发布仓 deploy/factory-deploy 按所选工况生成 (载荷表库: products/truckcrane-arm32/load-charts/)。",
+        f"# 所选工况(用户顺序): {selected_list}; selected_key = {toml_escape(selected_key)} (见 truck_crane_working_condition.toml)。",
+        "# 数值来源: 载荷表库 CSV (unit = t, 原表数值原样换算, 保留精确幅度; 各表 hook_note 见载荷表库清单)。",
+    ]
+    if hook_warning:
+        lines.append("# 未扣吊钩重提示: hook_deducted = false 的表原表未扣 50 kg 吊钩及索具/附件重量, 现场须按实际钩重核定。")
+    lines += [
+        "#",
+        "# 结构: schema_version = 2; [[tables]] 数量任意 (至少一张), 每项 key 在集合内唯一,",
+        "# name_zh/name_en 为只读显示名; 每行一条 [[tables.rows]],",
+        "# loads = [[幅度 m, 载荷 t], ...] (行内幅度严格递增, 每行 ≥2 点)。",
+        "",
+        "schema_version = 2",
+    ]
+    for key in sorted_keys:
+        c = lib["charts"][key]
+        lines += [
+            "",
+            "[[tables]]",
+            f"key = {toml_escape(c['key'])}",
+            f"name_zh = {toml_escape(c['name_zh'])}",
+            f"name_en = {toml_escape(c['name_en'])}",
+        ]
+        for _boom, boom_tok, points in c["rows"]:
+            lines += [
+                "",
+                "[[tables.rows]]",
+                f"boom_length_m = {boom_tok}",
+            ]
+            loads = ", ".join(f"[{r}, {l}]" for r, l in points)
+            lines.append(f"loads = [{loads}]")
+    charts_text = "\n".join(lines) + "\n"
+    wc_text = "\n".join([
+        "# 选中载荷表配置 (设备自治: push/升级不覆盖)",
+        "# selected_key = 当前选中的载荷表 key, 须存在于 truck_crane_load_charts.toml",
+        "# 支持任意表 key; 旧版 condition = full/half/none 读取时自动迁移为对应表 key",
+        "# 键缺失/取值非法/指向已删除表 → 启动回退第一张有效表并原子写回",
+        f"selected_key = {toml_escape(selected_key)}",
+    ]) + "\n"
+    os.makedirs(outdir, exist_ok=True)
+    with open(os.path.join(outdir, "truck_crane_load_charts.toml"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(charts_text)
+    with open(os.path.join(outdir, "truck_crane_working_condition.toml"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(wc_text)
+
+
+def main():
+    if len(sys.argv) < 3:
+        die("内部用法错误: load_charts_py <list|resolve|generate> <libdir> ...")
+    cmd = sys.argv[1]
+    libdir = sys.argv[2]
+    try:
+        if cmd == "list":
+            cmd_list(libdir)
+        elif cmd == "resolve":
+            if len(sys.argv) < 4:
+                die("内部用法错误: resolve 需要 default|raw|tokens")
+            mode = sys.argv[3]
+            lib = load_library(libdir)
+            if mode == "default":
+                keys = list(lib["default"])
+            elif mode == "raw":
+                keys = resolve_keys(lib, sys.argv[4] if len(sys.argv) > 4 else "", False)
+            elif mode == "tokens":
+                keys = resolve_keys(lib, sys.argv[4] if len(sys.argv) > 4 else "", True)
+            else:
+                die(f"内部用法错误: 未知 resolve 模式 {mode}")
+            for k in keys:
+                print(k)
+        elif cmd == "generate":
+            if len(sys.argv) < 5:
+                die("内部用法错误: generate 需要输出目录与至少一个代号")
+            outdir = sys.argv[3]
+            keys = sys.argv[4:]
+            lib = load_library(libdir)
+            generate(lib, keys, outdir)
+        else:
+            die(f"内部用法错误: 未知子命令 {cmd}")
+    except LibError as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main()
+PY
+}
+
+[ -n "$PRODUCT" ] || [ "$LIST_BOOT" = "1" ] || [ "$LIST_LOAD_CHARTS" = "1" ] || die "必须指定 --product <$(echo $ALL_PRODUCTS | tr ' ' '|')>"
 if [ -n "$PRODUCT" ]; then
 	[ -n "${ARCH[$PRODUCT]:-}" ] || die "非法产品 '$PRODUCT';可用: $ALL_PRODUCTS"
+fi
+if [ "$LIST_LOAD_CHARTS" = "1" ] || [ "$LOAD_CHARTS_SET" = "1" ]; then
+	if [ -n "$PRODUCT" ] && [ "$PRODUCT" != "truckcrane" ]; then
+		die "--load-charts / --list-load-charts 仅支持 truckcrane（当前 --product $PRODUCT）" 1
+	fi
+fi
+if [ "$LIST_LOAD_CHARTS" = "1" ]; then
+	command -v python3 >/dev/null 2>&1 || die "需要 python3 (解析载荷表库)" 1
+	load_charts_py list "$LOAD_CHARTS_LIB" || exit 1
+	exit 0
 fi
 
 run() {
@@ -299,6 +687,55 @@ echo " 出厂部署: $PRODUCT ($arch / $board)"
 echo " 设备目录: $DEVICE_DIR"
 [ "$DRY_RUN" = "1" ] && echo " *** DRY-RUN 模式，不改动任何东西 ***"
 echo "=================================================================="
+
+# ---- 载荷表工况选择与生成 (仅 truckcrane; 在任何设备写操作之前) ----
+LOAD_CHARTS_TMP=""
+LOAD_CHARTS_KEYS=()
+LOAD_CHARTS_SELECTED_KEY=""
+cleanup_load_charts_tmp() {
+	if [ -n "$LOAD_CHARTS_TMP" ] && [ -d "$LOAD_CHARTS_TMP" ]; then
+		rm -rf -- "$LOAD_CHARTS_TMP"
+	fi
+}
+trap cleanup_load_charts_tmp EXIT
+if [ "$PRODUCT" = "truckcrane" ]; then
+	command -v python3 >/dev/null 2>&1 || die "需要 python3 (解析/生成 truckcrane 载荷表库)" 1
+	lc_out=""
+	if [ "$LOAD_CHARTS_SET" = "1" ]; then
+		lc_out="$(load_charts_py resolve "$LOAD_CHARTS_LIB" raw "$LOAD_CHARTS_RAW")" || exit 1
+	elif [ -t 0 ] && [ "$YES" != "1" ]; then
+		load_charts_py list "$LOAD_CHARTS_LIB" || exit 1
+		while :; do
+			printf '请选择工况编号或代号 (逗号分隔; 直接回车=清单默认): '
+			if ! IFS= read -r lc_input; then
+				echo
+				die "读取载荷表选择失败 (EOF)" 1
+			fi
+			if [ -z "${lc_input//[[:space:]]/}" ]; then
+				lc_out="$(load_charts_py resolve "$LOAD_CHARTS_LIB" default)" || exit 1
+				break
+			fi
+			if lc_out="$(load_charts_py resolve "$LOAD_CHARTS_LIB" tokens "$lc_input")"; then
+				break
+			fi
+			warn "输入非法，请重新输入"
+		done
+	else
+		lc_out="$(load_charts_py resolve "$LOAD_CHARTS_LIB" default)" || exit 1
+	fi
+	[ -n "$lc_out" ] || die "载荷表选择为空" 1
+	while IFS= read -r _lc_key; do
+		[ -n "$_lc_key" ] && LOAD_CHARTS_KEYS+=("$_lc_key")
+	done <<<"$lc_out"
+	[ "${#LOAD_CHARTS_KEYS[@]}" -gt 0 ] || die "载荷表选择为空" 1
+	LOAD_CHARTS_SELECTED_KEY="${LOAD_CHARTS_KEYS[0]}"
+	LOAD_CHARTS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/truckcrane-load-charts.XXXXXX")" || die "无法创建载荷表临时目录" 1
+	load_charts_py generate "$LOAD_CHARTS_LIB" "$LOAD_CHARTS_TMP" "${LOAD_CHARTS_KEYS[@]}" || die "生成载荷表 TOML 失败" 1
+	echo "载荷表工况: ${LOAD_CHARTS_KEYS[*]}"
+	echo "selected_key = \"$LOAD_CHARTS_SELECTED_KEY\""
+	echo "生成文件: $LOAD_CHARTS_TMP/truck_crane_load_charts.toml"
+	echo "生成文件: $LOAD_CHARTS_TMP/truck_crane_working_condition.toml"
+fi
 
 # ---- 1 校验制品 ----
 step "[1/7] 校验制品 (sha256)"
@@ -534,6 +971,33 @@ if [ -n "$CUSTOM" ]; then
 	ok "custom/$CUSTOM 已覆盖"
 else
 	warn "未指定 --custom <客户代号>，保持出厂默认 (公司=见 config/shared/system/company.toml, APN=mobile)"
+fi
+
+# ---- 6b 推载荷表 (truckcrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
+if [ "$PRODUCT" = "truckcrane" ]; then
+	step "[6/7] 推载荷表 (truckcrane 所选工况 → 设备配置)"
+	lc_charts_local="$LOAD_CHARTS_TMP/truck_crane_load_charts.toml"
+	lc_wc_local="$LOAD_CHARTS_TMP/truck_crane_working_condition.toml"
+	lc_charts_remote="$DEVICE_DIR/config/truckcrane/calibration/truck_crane_load_charts.toml"
+	lc_wc_remote="$DEVICE_DIR/config/truckcrane/truck_crane_working_condition.toml"
+	echo "  所选工况: ${LOAD_CHARTS_KEYS[*]}"
+	echo "  selected_key = \"$LOAD_CHARTS_SELECTED_KEY\""
+	echo "  生成文件: $lc_charts_local"
+	echo "  生成文件: $lc_wc_local"
+	echo "  推送计划:"
+	echo "    adb shell mkdir -p $DEVICE_DIR/config/truckcrane/calibration"
+	echo "    adb shell rm -f $lc_charts_remote"
+	echo "    adb push $lc_charts_local $lc_charts_remote"
+	echo "    adb shell mkdir -p $DEVICE_DIR/config/truckcrane"
+	echo "    adb shell rm -f $lc_wc_remote"
+	echo "    adb push $lc_wc_local $lc_wc_remote"
+	run_sh "mkdir -p $DEVICE_DIR/config/truckcrane/calibration"
+	run_sh "rm -f $lc_charts_remote"
+	run adb push "$lc_charts_local" "$lc_charts_remote"
+	run_sh "mkdir -p $DEVICE_DIR/config/truckcrane"
+	run_sh "rm -f $lc_wc_remote"
+	run adb push "$lc_wc_local" "$lc_wc_remote"
+	ok "载荷表与工况选择已推送 (selected_key = $LOAD_CHARTS_SELECTED_KEY)"
 fi
 
 # ---- 7 自启 + 验收 ----
