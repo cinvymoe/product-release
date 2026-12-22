@@ -142,6 +142,65 @@ cp -r custom/example custom/acme
 bash deploy/lib/sync-selftest.sh
 ```
 
+## 上传（自动化）
+
+`make release-tag` 只出包到本地发布仓克隆;把产物送到制品库由主仓 `rust_crane` 的 `scripts/release-automation.sh` 的 `upload` 段完成(ADR-046)。`upload` 只传本次 tag 所属产品那一棵树,其他产品与 `flash/` 不动;暂存目录在对外 HTTP 根之外,合 PR 前正式区一个字节不变。
+
+**调用**(配置放 chief run 目录,不进仓库;样例见主仓 `scripts/release-automation.env.example`):
+
+```bash
+# 直接调用(或 --config 经环境变量 RELEASE_AUTOMATION_CONFIG 提供)
+scripts/release-automation.sh upload --tag vX.Y.Z-<产品> --config <config.env>
+
+# 经 Makefile
+make release-automation ACTION=upload TAG=vX.Y.Z-<产品> CONFIG=<config.env>
+
+# 演练:不调用 ssh,上传目标换成本机临时目录(STAGING_ROOT 指向演练目录),同样干跑/复制/校验
+make release-automation ACTION=upload TAG=vX.Y.Z-<产品> CONFIG=<config.env> DRILL=1
+```
+
+**配置变量**(`scripts/release-automation.env.example`,真实值只放 chief run 目录):
+
+| 变量 | 说明 |
+|---|---|
+| `REPO_ROOT` | 主仓路径(只读:独立克隆检出 tag,不改主工作区) |
+| `RELEASE_REMOTE_URL` / `RELEASE_CLONE_DIR` | 发布仓远端与常驻克隆(带全部制品实体,`build` 当 `OUT`,`upload` 取本产品实体与跟踪树) |
+| `WORK_ROOT` / `CACHE_ROOT` | 每 tag 临时工作根(含 `upload/` 上传树)/ 固定编译缓存根(每产品一个子目录) |
+| `STATE_FILE` | 已处理清单 TSV(原子写回;可用 `--state` 覆盖) |
+| `ARTIFACT_HOST` / `SSH_USER` / `SSH_KEY` | 制品库主机、SSH 账号(留空待填)、私钥文件路径(私钥内容不进配置/日志) |
+| `STAGING_ROOT` / `PROD_ROOT` / `TRASH_ROOT` | 主机暂存根(对外目录之外)/ 正式根(HTTP 根)/ 旧目录留底根;三者须同分区 |
+| `HEAVY_SLOT` | `heavy-slot.sh` 路径(`build` 限并发用) |
+| `GH_REPO_MAIN` / `GH_REPO_RELEASE` | 主仓与发布仓的 `owner/repo`(`open-prs`/`promote` 用) |
+| `EVIDENCE_ROOT` | 每 tag 每段证据目录根(`<EVIDENCE_ROOT>/<tag>/upload/`) |
+
+**上传树与暂存路径**:
+
+- 上传树在 `WORK_ROOT/<tag>/upload/` 组装:`products/<产品>-<架构>/...` 来自发布仓 `release/<tag>` 分支的跟踪树(如 `manifest.json`、`config/`、`usb/upgrade.sha256`、`usb/<产品>-<tag>/index.json`)与 `artifacts/MANIFEST.sha256` 列出的该产品全部实体(保持相对路径);不传别的产品或 `flash/`。
+- 同时在暂存 tag 根生成 `SHA256SUMS.upload`(`<sha256>  <相对路径>`,只含本产品文件)。
+- 目标暂存目录:`$STAGING_ROOT/<tag>/products/<产品>-<架构>/`(真机默认在对外 HTTP 根 `$PROD_ROOT` 之外;正式区只由 `promote` 在 owner 点头合 PR 后换入)。
+
+**真机模式流程**:
+
+1. 校验 `SSH_USER` 非空、`ARTIFACT_HOST` 已配置(以及 `ssh`/`rsync` 可用),用 `ssh -i "$SSH_KEY" -o BatchMode=yes "$SSH_USER@$ARTIFACT_HOST"` 读取正式区 `$PROD_ROOT` 的文件 sha256 快照写入 `prod-before.sha256`(快照为空即失败);`SSH_KEY` 仅作为 `ssh -i` 的私钥路径参数使用,脚本不单独校验它。
+2. 核连通,并用 `stat -c %d` 比较 `STAGING_ROOT` 最近存在父目录与 `PROD_ROOT` 的设备号:不同分区或 ssh 失败即停,不传任何文件。
+3. 在主机上创建暂存目录。
+4. 先 `rsync -a --delete -n -i -e "ssh -i ..."` 干跑,把待传清单写进 `<EVIDENCE_ROOT>/<tag>/upload/dryrun.log`;再真传(`rsync -a --delete -i` over ssh)写 `upload.log`。
+5. 传完在主机 `cd '$STAGING_ROOT/<tag>' && sha256sum -c SHA256SUMS.upload`,全过才成功,输出写 `checksum.log`。
+6. 再读一次正式区快照写 `prod-after.sha256`(非空)并与 `prod-before.sha256` 比较,必须一致。
+7. 成功写状态 `staging_path` 与 `checksum_result=ok`(不改 `status` 为 `done`,`attempts` 保留);失败写 `failed`/原因并不进入后续段。
+
+**演练模式(`--drill`)**:不调用任何 ssh;上传目标为本机目录(`STAGING_ROOT` 指向演练目录),同样做同分区检查、干跑日志、`rsync` 复制(只走 `rsync`,不提供 `cp -a` 兜底)、本地 `sha256sum -c`,并用本机 `PROD_ROOT` 目录做上传前后快照对比(必须非空且一致)。演练与真实状态文件分开,不污染真实状态。演练配置必须使用自己的 `STATE_FILE` 和 `RELEASE_CLONE_DIR`;`--drill` 不会自动切换/隔离状态文件或克隆目录(S2 演练配置即独立状态与克隆)。
+
+**提升时的主机侧校验与失败自动回滚**:`promote` 在把暂存产品目录换入 `$PROD_ROOT` 后,会以 `cd "$PROD_ROOT" && sha256sum -c "$STAGING_ROOT/<tag>/SHA256SUMS.upload"` 在主机上核对上传清单(清单内路径相对 `PROD_ROOT`,形如 `products/<产品>-<架构>/...`);全部通过才继续 `sync.sh --all-tags`/`--verify` 与删除旧目录。清单缺失、`sha256sum -c` 未全过或主机校验命令本身失败时自动回滚:把新树原子挪回 `$STAGING_ROOT/<tag>/products/<产品>-<架构>`,把 `$TRASH_ROOT/<tag>/products/<产品>-<架构>.old-<tag>` 的旧目录原子挪回 `$PROD_ROOT/products/<产品>-<架构>` 原位(首次进发布仓产品无旧目录,正式区该产品目录保持不存在),不删旧目录也不删暂存,核对并记录到 `<EVIDENCE_ROOT>/<tag>/promote/rollback.log`,状态记 `promote-failed: 主机侧校验失败已回滚...` 并以非零退出;修复后重跑 `promote` 从 PR 已合并等已完成进度继续重试.回滚命令自身失败时保留两边精确路径与原因、不继续删任何东西。演练模式用本地模拟目录执行同一检查与回滚。注意 `release/deploy/lib/sync.sh` 不读取 `PROD_ROOT`:它按 `ARTIFACTS_MOUNT` > `ARTIFACTS_URL` > `artifacts/nas.conf` > 默认 HTTP 制品源选择来源,自动化脚本不向它传 `PROD_ROOT=`;配置未设源变量时保持默认 HTTP 源行为。
+
+**跨进程锁与并发**:同一状态文件同一时间只允许一个动作。每个动作在解析参数/加载配置后、任何状态/仓库/主机动作前,对 `STATE_LOCK_FILE`(可选配置,默认 `${STATE_FILE}.lock`,不放仓库)取非阻塞 `flock`;拿不到立即打印 `LOCK_BUSY: 上一轮还在跑（锁文件 <path>）` 并退出 `75`,不写状态、不推、不开 PR、不碰主机;`--help` 等纯帮助不拿锁,动作退出自动释放。prompt 遇退出码 `75`/`LOCK_BUSY` 不重试、不并行,记一行日志并在事项 250 说「上一轮还在跑，本次跳过」。演练配置使用独立 `STATE_FILE` 时自然使用独立锁文件,与真实流程互不阻塞。
+
+**构建克隆与 `artifacts/nas.conf`**:`build` 的常驻发布仓克隆不依赖 `artifacts/nas.conf`;该文件不参与 `release-tag.sh` 的 `artifacts/MANIFEST.sha256` 清单实体重算,真实构建配置没有它时 `sync.sh` 按 `ARTIFACTS_URL` 或默认 HTTP 制品源拉取。清理 ignored 残留或重建前清理 tracked 修改/暂存时,脚本无条件保留 `artifacts/nas.conf`(无论它是否在 HEAD 清单内),不把它当残留删除。`build` 成功捷径从分支提交 `refs/heads/release/<tag>:artifacts/MANIFEST.sha256` 读清单而非当前工作区文件,并逐条核对本产品实体在磁盘存在、大小与 sha256 一致;分支提交、本地附注 tag、当前检出分支/tracked 干净或任一实体缺失/不符时不走捷径,恢复 tracked 工作区后完整重建,不会输出假 `BUILD_OK`。
+
+**同一产品旧 PR 未合/关的限制**:同一产品若上一个 tag 的 PR 还没合/关,新 tag 的发布分支会在 `artifacts/MANIFEST.sha256`、`products/<产品>-<架构>/manifest.json`、`config/`、`usb/upgrade.sha256` 等共享文件上与旧 PR 冲突;自动流程不自动合并或关闭旧 PR,owner 应先合或关旧 PR 再处理新 tag。同一晚同一产品出现两个新 tag 时,`discover` 只处理 semver 最高的那个,其余记 `superseded`。
+
+**证据**:`<EVIDENCE_ROOT>/<tag>/upload/` 下保留 `dryrun.log`、`upload.log`、`checksum.log`、`SHA256SUMS.upload` 与正式区前后快照 `prod-before.sha256`/`prod-after.sha256`;干跑清单与真传清单一致、`sha256sum -c` 全过、快照非空且前后一致才算通过。`promote` 另有 `<EVIDENCE_ROOT>/<tag>/promote/host-checksum.log` 记录主机侧校验输出,校验失败回滚时另有 `rollback.log` 记录正式区/暂存/旧目录路径、回滚步骤与核对结果。
+
 ## 编码约定（Windows 脚本）
 
 `deploy/factory-deploy.ps1` 与 `deploy/lib/sync.ps1` **必须保存为 UTF-8 with BOM**。
