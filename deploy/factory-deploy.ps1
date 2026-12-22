@@ -55,6 +55,16 @@
 .PARAMETER ListBoot
     列出板型的 boot 变体清单（不烧录，可只带 -Product 或单独使用）
 
+.PARAMETER LoadCharts
+    仅 truckcrane: 要生成的载荷表工况代号（逗号分隔，如
+    urv505wk-cnf-standard,sany-spc100-front）。显式传入时校验空/未知/重复/路径穿越并报错；
+    生成 truck_crane_load_charts.toml（[[tables]] 按 key 字典序）与
+    truck_crane_working_condition.toml（selected_key = 传入顺序第一项）。
+    不传时交互终端且未 -Yes 弹编号菜单（回车=清单 default），非交互或 -Yes 取 default。
+
+.PARAMETER ListLoadCharts
+    仅 truckcrane: 只读列出载荷表库可选工况（不要求设备/制品/adb），退出 0
+
 .PARAMETER FlashWaitSec
     自动等待板子进入 maskrom/loader 的超时（秒，默认 180）
 
@@ -80,6 +90,12 @@
 .EXAMPLE
     .\deploy\factory-deploy.ps1 -Product reachstacker -Custom acme -DryRun
 
+.EXAMPLE
+    .\deploy\factory-deploy.ps1 -Product truckcrane -ListLoadCharts
+
+.EXAMPLE
+    .\deploy\factory-deploy.ps1 -Product truckcrane -LoadCharts urv505wk-cnf-standard,sany-spc100-front -DryRun -Yes
+
 .NOTES
     需要：管理员 PowerShell。adb 与 upgrade_tool 都优先用 tools\windows 下的随包工具，
     缺失时自动解压 platform-tools.zip / upgrade_tool_v2.46.zip；adb 才回退系统 PATH。
@@ -101,6 +117,8 @@ param(
     [string]$FlashStrategy = 'auto',
     [string]$Boot = '',
     [switch]$ListBoot,
+    [string]$LoadCharts = '',
+    [switch]$ListLoadCharts,
     [int]$FlashWaitSec = 180,
     [int]$BootWaitSec = 180,
     [switch]$AutoSync,
@@ -120,7 +138,7 @@ if ($List) {
     exit 0
 }
 
-if (-not $Product -and -not $ListBoot) { throw "必须指定 -Product <folding|loader|truckcrane|grabber|reachstacker>" }
+if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts) { throw "必须指定 -Product <folding|loader|truckcrane|grabber|reachstacker>" }
 
 # ---- 产品表 ----
 $Products = @{
@@ -130,6 +148,12 @@ $Products = @{
     grabber      = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-grabber' }
     reachstacker = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-reachstacker' }
 }
+
+$loadChartsExplicit = $PSBoundParameters.ContainsKey('LoadCharts')
+if (($loadChartsExplicit -or $ListLoadCharts) -and $Product -and $Product -ne 'truckcrane') {
+    throw "-LoadCharts / -ListLoadCharts 仅支持 truckcrane（当前 -Product $Product）"
+}
+$script:LoadChartsDir = Join-Path $RepoRoot 'products\truckcrane-arm32\load-charts'
 # ---- boot 变体清单解析（与主仓 firmware/<board>/boot-variants.toml 同 schema）----
 function Get-TomlTopValue {
     param([string]$Path, [string]$Key)
@@ -195,6 +219,372 @@ function Get-BootVariantsAvailable {
     }
     if ($items.Count -eq 0) { return '无' }
     return ($items -join ', ')
+}
+
+# ---- truckcrane 载荷表库解析 / 校验 / 选择 / 生成 (纯 PowerShell 原生实现, 无第三方依赖) ----
+function Test-LoadChartNumberToken {
+    param([string]$Token)
+    return ($Token -match '^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$')
+}
+
+function Read-LoadChartCsv {
+    param([string]$Path, [string]$Key)
+    $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8)
+    $radii = @()
+    $rows = @()
+    $haveHeader = $false
+    $lineno = 0
+    foreach ($rawLine in $lines) {
+        $lineno++
+        $line = $rawLine.Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        $cells = @($line -split ',' | ForEach-Object { $_.Trim() })
+        if (-not $haveHeader) {
+            if ($cells[0] -ne 'L/R(m)') { throw "CSV $Key 第 $lineno 行表头首列应为 L/R(m)，实际 '$($cells[0])'" }
+            if ($cells.Count -lt 2) { throw "CSV $Key 表头缺少幅度列" }
+            $prev = $null
+            for ($i = 1; $i -lt $cells.Count; $i++) {
+                $tok = $cells[$i]
+                if ($tok -eq '') { throw "CSV $Key 表头第 $($i + 1) 列幅度为空" }
+                if (-not (Test-LoadChartNumberToken -Token $tok)) { throw "CSV $Key 表头幅度不是数字: '$tok'" }
+                $v = [double]::Parse($tok, [Globalization.CultureInfo]::InvariantCulture)
+                if ($v -le 0) { throw "CSV $Key 表头幅度必须 > 0: $tok" }
+                if ($null -ne $prev -and $v -le $prev) { throw "CSV $Key 表头半径必须严格递增: $($radii[$radii.Count - 1]) -> $tok" }
+                $prev = $v
+                $radii += $tok
+            }
+            $haveHeader = $true
+            continue
+        }
+        if ($cells[0] -eq '') { throw "CSV $Key 第 $lineno 行臂长为空" }
+        $boomTok = $cells[0]
+        if (-not (Test-LoadChartNumberToken -Token $boomTok)) { throw "CSV $Key 第 $lineno 行臂长不是数字: '$boomTok'" }
+        $boom = [double]::Parse($boomTok, [Globalization.CultureInfo]::InvariantCulture)
+        if ($boom -le 0) { throw "CSV $Key 第 $lineno 行臂长必须 > 0: $boomTok" }
+        if ($rows.Count -gt 0 -and $boom -le $rows[$rows.Count - 1].Boom) {
+            throw "CSV $Key 臂长必须严格递增: 第 $lineno 行 $boomTok <= 上一行 $($rows[$rows.Count - 1].BoomToken)"
+        }
+        if (($cells.Count - 1) -gt $radii.Count) {
+            throw "CSV $Key 第 $lineno 行列数 ($($cells.Count)) 超过表头列数 ($($radii.Count + 1))"
+        }
+        $points = @()
+        for ($i = 1; $i -lt $cells.Count; $i++) {
+            $tok = $cells[$i]
+            if ($tok -eq '') { continue }
+            if (-not (Test-LoadChartNumberToken -Token $tok)) { throw "CSV $Key 第 $lineno 行载荷不是数字: '$tok'" }
+            $load = [double]::Parse($tok, [Globalization.CultureInfo]::InvariantCulture)
+            if ($load -le 0) { throw "CSV $Key 第 $lineno 行载荷必须 > 0: $tok" }
+            $points += @{ Radius = $radii[$i - 1]; Load = $tok }
+        }
+        if ($points.Count -lt 2) { throw "CSV $Key 第 $lineno 行有效载荷点 < 2 ($($points.Count))" }
+        $rows += @{ Boom = $boom; BoomToken = $boomTok; Points = $points }
+    }
+    if (-not $haveHeader) { throw "CSV $Key 没有表头行" }
+    if ($rows.Count -lt 2) { throw "CSV $Key 数据行 < 2 ($($rows.Count))" }
+    return $rows
+}
+
+function Read-LoadChartManifest {
+    param([string]$LibDir)
+    if (-not (Test-Path -LiteralPath $LibDir -PathType Container)) { throw "缺少载荷表库目录: $LibDir" }
+    $manifestPath = Join-Path $LibDir 'load-charts.toml'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "缺少载荷表库清单: $manifestPath" }
+    $defaults = @()
+    $order = @()
+    $sections = @{}
+    $cur = ''
+    $curMap = $null
+    foreach ($rawLine in @(Get-Content -LiteralPath $manifestPath -Encoding UTF8)) {
+        $line = $rawLine.Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        if ($line -match '^\[\s*charts\.([^\]]+?)\s*\]$') {
+            $name = $Matches[1].Trim()
+            if ($sections.ContainsKey($name)) { throw "载荷表库清单存在重复节: [charts.$name]" }
+            $cur = $name
+            $curMap = @{}
+            $sections[$name] = $curMap
+            $order += $name
+            continue
+        }
+        if ($line -match '^\[\s*([^\]]+?)\s*\]$') {
+            throw "解析 $manifestPath 失败: 不支持的节 [$($Matches[1])]"
+        }
+        if ($cur) {
+            if ($line -match '^([A-Za-z0-9_]+)\s*=\s*"(.*)"\s*$') {
+                $curMap[$Matches[1]] = @{ Kind = 'string'; Value = $Matches[2] }
+            } elseif ($line -match '^([A-Za-z0-9_]+)\s*=\s*(true|false)\s*$') {
+                $curMap[$Matches[1]] = @{ Kind = 'bool'; Value = ($Matches[2] -eq 'true') }
+            } else {
+                throw "解析 $manifestPath 失败: 无法识别行: $line"
+            }
+        } else {
+            if ($line -match '^default\s*=\s*\[(.*)\]\s*$') {
+                $inner = $Matches[1]
+                foreach ($m in [regex]::Matches($inner, '"([^"]*)"')) { $defaults += $m.Groups[1].Value }
+                $rest = [regex]::Replace($inner, '"[^"]*"', '') -replace ',', ''
+                if ($rest.Trim()) { throw "解析 $manifestPath 失败: default 数组格式非法" }
+            } elseif ($line -match '^([A-Za-z0-9_]+)\s*=') {
+                throw "解析 $manifestPath 失败: 未知顶层字段 $($Matches[1])"
+            } else {
+                throw "解析 $manifestPath 失败: 无法识别行: $line"
+            }
+        }
+    }
+    if ($defaults.Count -eq 0) { throw "载荷表库清单缺少非空 default 列表: $manifestPath" }
+    if ($order.Count -eq 0) { throw "载荷表库清单缺少 [charts.<key>] 条目: $manifestPath" }
+    $result = @{
+        Dir = $LibDir
+        Manifest = $manifestPath
+        Default = @()
+        Order = @()
+        Charts = @{}
+    }
+    $required = @('key', 'file', 'model', 'name_zh', 'name_en', 'unit', 'hook_deducted', 'hook_note', 'origin', 'sha256', 'kind')
+    $stringFields = @('key', 'file', 'model', 'name_zh', 'name_en', 'unit', 'hook_note', 'origin', 'sha256', 'kind')
+    foreach ($sectionKey in $order) {
+        $map = $sections[$sectionKey]
+        foreach ($f in $required) {
+            if (-not $map.ContainsKey($f)) { throw "[charts.$sectionKey] 缺少字段: $f" }
+        }
+        $c = @{}
+        foreach ($f in $stringFields) {
+            if ($map[$f].Kind -ne 'string' -or -not $map[$f].Value.Trim()) {
+                throw "[charts.$sectionKey] 字段 $f 必须是非空字符串"
+            }
+            $c[$f] = $map[$f].Value
+        }
+        if ($map['hook_deducted'].Kind -ne 'bool') {
+            throw "[charts.$sectionKey] 字段 hook_deducted 必须是布尔值 true/false"
+        }
+        $c['hook_deducted'] = [bool]$map['hook_deducted'].Value
+        $key = $c['key']
+        if ($key -ne $sectionKey) { throw "[charts.$sectionKey] key='$key' 与节名不一致" }
+        if ($key -in @('', '.', '..') -or $key -match '[\\/,]' -or $key -match '\.\.' -or $key -match '\s') {
+            throw "[charts.$sectionKey] 非法 key: '$key'"
+        }
+        $fileName = $c['file']
+        if ($fileName -in @('', '.', '..') -or $fileName -match '[\\/]' -or $fileName -match '\.\.') {
+            throw "[charts.$key] 非法 file: '$fileName'"
+        }
+        $csvPath = Join-Path $LibDir $fileName
+        if (-not (Test-Path -LiteralPath $csvPath -PathType Leaf)) { throw "[charts.$key] CSV 不存在: $fileName" }
+        $sha = $c['sha256']
+        if ($sha -notmatch '^[0-9a-fA-F]{64}$') { throw "[charts.$key] sha256 格式非法: '$sha'" }
+        $got = (Get-FileHash -LiteralPath $csvPath -Algorithm SHA256).Hash.ToLower()
+        if ($got -ne $sha.ToLower()) { throw "[charts.$key] CSV sha256 不匹配: 期望 $($sha.ToLower()) 实际 $got" }
+        if ($c['unit'] -ne 't') { throw "[charts.$key] unit 必须为 t，实际 '$($c['unit'])'" }
+        $c['rows'] = @(Read-LoadChartCsv -Path $csvPath -Key $key)
+        $c['csv_path'] = $csvPath
+        $result.Charts[$key] = $c
+        $result.Order += $key
+    }
+    $seen = @{}
+    foreach ($d in $defaults) {
+        if (-not $result.Charts.ContainsKey($d)) {
+            throw "default 包含未知代号: '$d'；可用代号: $((Get-LoadChartAvailableText -Lib $result))"
+        }
+        if ($seen.ContainsKey($d)) { throw "default 存在重复代号: '$d'" }
+        $seen[$d] = $true
+        $result.Default += $d
+    }
+    return $result
+}
+
+function Get-LoadChartAvailableText {
+    param($Lib)
+    $items = @()
+    foreach ($k in $Lib.Order) {
+        $c = $Lib.Charts[$k]
+        $items += "$k ($($c['name_zh']) / $($c['name_en']))"
+    }
+    return ($items -join ', ')
+}
+
+function Get-LoadChartOriginSummary {
+    param([string]$Text, [int]$Limit = 72)
+    $s = ($Text -replace '\s+', ' ').Trim()
+    if ($s.Length -le $Limit) { return $s }
+    return $s.Substring(0, $Limit - 1) + '…'
+}
+
+function Show-LoadChartList {
+    param($Lib)
+    Write-Host "载荷表库: $($Lib.Dir) (default: $($Lib.Default -join ', '))"
+    for ($i = 0; $i -lt $Lib.Order.Count; $i++) {
+        $key = $Lib.Order[$i]
+        $c = $Lib.Charts[$key]
+        $tags = @()
+        if ($Lib.Default -contains $key) { $tags += '默认' } else { $tags += '非默认' }
+        if ($c['kind'] -eq 'sample') { $tags += '测试样本' } else { $tags += $c['kind'] }
+        if ($c['hook_deducted']) { $tags += '已扣吊钩重' } else { $tags += '未扣吊钩重' }
+        Write-Host "  $($i + 1). $key  [$($tags -join '] [')]  $($c['model'])  $($c['name_zh']) / $($c['name_en'])"
+        Write-Host "     hook_note: $($c['hook_note'])"
+        Write-Host "     origin: $(Get-LoadChartOriginSummary -Text ($c['origin']))"
+    }
+}
+
+function Show-TruckcraneLoadCharts {
+    param([string]$LibDir)
+    $lib = Read-LoadChartManifest -LibDir $LibDir
+    Show-LoadChartList -Lib $lib
+}
+
+function Resolve-LoadChartKeys {
+    param($Lib, [string]$Raw, [switch]$AllowTokens)
+    $avail = Get-LoadChartAvailableText -Lib $Lib
+    if ($null -eq $Raw -or $Raw.Trim() -eq '') {
+        throw "载荷表选择为空；可用代号: $avail；用法: -LoadCharts <k1,k2>（逗号分隔，不带空项）"
+    }
+    $tokens = @($Raw -split ',' | ForEach-Object { $_.Trim() })
+    $keys = @()
+    $seen = @{}
+    foreach ($tok in $tokens) {
+        if ($tok -eq '') {
+            throw "载荷表选择含空元素: '$Raw'；可用代号: $avail；用法: -LoadCharts <k1,k2>（逗号分隔，不带空项）"
+        }
+        if ($tok -match '[\\/]' -or $tok -match '\.\.') {
+            throw "非法载荷表代号 '$tok'（不接受 /、\、..）；可用代号: $avail"
+        }
+        if ($AllowTokens -and $tok -match '^[0-9]+$') {
+            $idx = [int]$tok
+            if ($idx -lt 1 -or $idx -gt $Lib.Order.Count) {
+                throw "编号超出范围: $tok (可选 1-$($Lib.Order.Count) 或代号)；可用代号: $avail"
+            }
+            $key = $Lib.Order[$idx - 1]
+        } else {
+            if (-not $Lib.Charts.ContainsKey($tok)) { throw "未知载荷表代号 '$tok'；可用代号: $avail" }
+            $key = $tok
+        }
+        if ($seen.ContainsKey($key)) { throw "重复载荷表代号 '$key'；每个工况只能选一次；可用代号: $avail" }
+        $seen[$key] = $true
+        $keys += $key
+    }
+    return $keys
+}
+
+function Read-LoadChartSelection {
+    param($Lib, [string]$Raw, [switch]$Explicit, [switch]$Yes)
+    if ($Explicit) {
+        return @(Resolve-LoadChartKeys -Lib $Lib -Raw $Raw)
+    }
+    $interactive = $false
+    if (-not $Yes) {
+        try { $interactive = -not [Console]::IsInputRedirected } catch { $interactive = $false }
+    }
+    if (-not $interactive) {
+        return @($Lib.Default)
+    }
+    Show-LoadChartList -Lib $Lib
+    while ($true) {
+        Write-Host -NoNewline '请选择工况编号或代号 (逗号分隔; 直接回车=清单默认): '
+        $inputLine = [Console]::In.ReadLine()
+        if ($null -eq $inputLine) {
+            Write-Host ''
+            throw '读取载荷表选择失败 (EOF)'
+        }
+        if ($inputLine.Trim() -eq '') {
+            return @($Lib.Default)
+        }
+        try {
+            return @(Resolve-LoadChartKeys -Lib $Lib -Raw $inputLine -AllowTokens)
+        } catch {
+            Write-Warn2 "输入非法: $($_.Exception.Message)"
+        }
+    }
+}
+
+function ConvertTo-LoadChartTomlString {
+    param([string]$Text)
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    foreach ($ch in $Text.ToCharArray()) {
+        $code = [int]$ch
+        if ($code -eq 92) { [void]$sb.Append('\\') }
+        elseif ($code -eq 34) { [void]$sb.Append('\"') }
+        elseif ($code -eq 10) { [void]$sb.Append('\n') }
+        elseif ($code -eq 13) { [void]$sb.Append('\r') }
+        elseif ($code -eq 9) { [void]$sb.Append('\t') }
+        elseif ($code -lt 32 -or $code -eq 127) { [void]$sb.Append(('\u{0:X4}' -f $code)) }
+        else { [void]$sb.Append($ch) }
+    }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+function New-LoadChartTomlFiles {
+    param($Lib, [string[]]$Keys, [string]$OutDir)
+    foreach ($k in $Keys) {
+        if (-not $Lib.Charts.ContainsKey($k)) { throw "内部错误: 未知载荷表代号 '$k'" }
+    }
+    if ($Keys.Count -eq 0) { throw '内部错误: 载荷表选择为空' }
+    $selectedKey = $Keys[0]
+    $sortedKeys = @()
+    foreach ($k in $Keys) { $sortedKeys += $k }
+    for ($i = 0; $i -lt $sortedKeys.Count; $i++) {
+        for ($j = $i + 1; $j -lt $sortedKeys.Count; $j++) {
+            if ([string]::CompareOrdinal($sortedKeys[$j], $sortedKeys[$i]) -lt 0) {
+                $tmp = $sortedKeys[$i]
+                $sortedKeys[$i] = $sortedKeys[$j]
+                $sortedKeys[$j] = $tmp
+            }
+        }
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('# 油压汽车吊载荷表 (臂长 × 幅度 → 额定载荷)')
+    $lines.Add('#')
+    $lines.Add('# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products/truckcrane-arm32/load-charts/)。')
+    $lines.Add("# 所选工况(用户顺序): $($Keys -join ','); selected_key = $(ConvertTo-LoadChartTomlString -Text $selectedKey) (见 truck_crane_working_condition.toml)。")
+    $lines.Add('# 数值来源: 载荷表库 CSV (unit = t, 原表数值原样换算, 保留精确幅度; 各表 hook_note 见载荷表库清单)。')
+    $hookWarning = $false
+    foreach ($k in $Keys) {
+        if (-not $Lib.Charts[$k]['hook_deducted']) { $hookWarning = $true }
+    }
+    if ($hookWarning) {
+        $lines.Add('# 未扣吊钩重提示: hook_deducted = false 的表原表未扣 50 kg 吊钩及索具/附件重量, 现场须按实际钩重核定。')
+    }
+    $lines.Add('#')
+    $lines.Add('# 结构: schema_version = 2; [[tables]] 数量任意 (至少一张), 每项 key 在集合内唯一,')
+    $lines.Add('# name_zh/name_en 为只读显示名; 每行一条 [[tables.rows]],')
+    $lines.Add('# loads = [[幅度 m, 载荷 t], ...] (行内幅度严格递增, 每行 ≥2 点)。')
+    $lines.Add('')
+    $lines.Add('schema_version = 2')
+    foreach ($k in $sortedKeys) {
+        $c = $Lib.Charts[$k]
+        $lines.Add('')
+        $lines.Add('[[tables]]')
+        $lines.Add("key = $(ConvertTo-LoadChartTomlString -Text ($c['key']))")
+        $lines.Add("name_zh = $(ConvertTo-LoadChartTomlString -Text ($c['name_zh']))")
+        $lines.Add("name_en = $(ConvertTo-LoadChartTomlString -Text ($c['name_en']))")
+        foreach ($row in $c['rows']) {
+            $lines.Add('')
+            $lines.Add('[[tables.rows]]')
+            $lines.Add("boom_length_m = $($row.BoomToken)")
+            $loadParts = @()
+            foreach ($pt in $row.Points) { $loadParts += "[$($pt.Radius), $($pt.Load)]" }
+            $lines.Add("loads = [$($loadParts -join ', ')]")
+        }
+    }
+    if (-not (Test-Path -LiteralPath $OutDir -PathType Container)) {
+        [void](New-Item -ItemType Directory -Path $OutDir -Force)
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $chartsPath = Join-Path $OutDir 'truck_crane_load_charts.toml'
+    $wcPath = Join-Path $OutDir 'truck_crane_working_condition.toml'
+    [IO.File]::WriteAllText($chartsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
+    $wcLines = @(
+        '# 选中载荷表配置 (设备自治: push/升级不覆盖)',
+        '# selected_key = 当前选中的载荷表 key, 须存在于 truck_crane_load_charts.toml',
+        '# 支持任意表 key; 旧版 condition = full/half/none 读取时自动迁移为对应表 key',
+        '# 键缺失/取值非法/指向已删除表 → 启动回退第一张有效表并原子写回',
+        ('selected_key = ' + (ConvertTo-LoadChartTomlString -Text $selectedKey))
+    )
+    [IO.File]::WriteAllText($wcPath, (($wcLines -join "`n") + "`n"), $utf8NoBom)
+    return @{ ChartsPath = $chartsPath; WorkingConditionPath = $wcPath; SelectedKey = $selectedKey; SelectedKeys = @($Keys) }
+}
+
+if ($ListLoadCharts) {
+    Show-TruckcraneLoadCharts -LibDir $script:LoadChartsDir
+    exit 0
 }
 
 if ($ListBoot) {
@@ -607,6 +997,26 @@ Write-Host " 设备目录: $DeviceDir"
 if ($DryRun) { Write-Host " *** DRY-RUN 模式，不改动任何东西 ***" }
 Write-Host "=================================================================="
 
+$LoadChartsTmp = ''
+$LoadChartsKeys = @()
+$LoadChartsSelectedKey = ''
+try {
+
+# ---- 载荷表工况选择与生成 (仅 truckcrane; 在任何设备写操作之前) ----
+if ($Product -eq 'truckcrane') {
+    $lcLib = Read-LoadChartManifest -LibDir $script:LoadChartsDir
+    $LoadChartsKeys = @(Read-LoadChartSelection -Lib $lcLib -Raw $LoadCharts -Explicit:$loadChartsExplicit -Yes:$Yes)
+    if ($LoadChartsKeys.Count -eq 0) { throw '载荷表选择为空' }
+    $LoadChartsSelectedKey = $LoadChartsKeys[0]
+    $LoadChartsTmp = Join-Path ([IO.Path]::GetTempPath()) ('truckcrane-load-charts-' + [guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $LoadChartsTmp -Force)
+    $lcGenerated = New-LoadChartTomlFiles -Lib $lcLib -Keys $LoadChartsKeys -OutDir $LoadChartsTmp
+    Write-Host "载荷表工况: $($LoadChartsKeys -join ' ')"
+    Write-Host "selected_key = `"$LoadChartsSelectedKey`""
+    Write-Host "生成文件: $($lcGenerated.ChartsPath)"
+    Write-Host "生成文件: $($lcGenerated.WorkingConditionPath)"
+}
+
 # ---- 前置：管理员 + 工具 ----
 if (-not $DryRun) {
     $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -898,6 +1308,33 @@ if ($Custom) {
     Write-Warn2 '未指定 -Custom，保持出厂默认 (公司=见 config/shared/system/company.toml, APN=mobile)'
 }
 
+# ---- 6b 推载荷表 (truckcrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
+if ($Product -eq 'truckcrane') {
+    Write-Step '[6/7] 推载荷表 (truckcrane 所选工况 → 设备配置)'
+    $lcChartsLocal = Join-Path $LoadChartsTmp 'truck_crane_load_charts.toml'
+    $lcWcLocal = Join-Path $LoadChartsTmp 'truck_crane_working_condition.toml'
+    $lcChartsRemote = "$DeviceDir/config/truckcrane/calibration/truck_crane_load_charts.toml"
+    $lcWcRemote = "$DeviceDir/config/truckcrane/truck_crane_working_condition.toml"
+    Write-Host "  所选工况: $($LoadChartsKeys -join ' ')"
+    Write-Host "  selected_key = `"$LoadChartsSelectedKey`""
+    Write-Host "  生成文件: $lcChartsLocal"
+    Write-Host "  生成文件: $lcWcLocal"
+    Write-Host '  推送计划:'
+    Write-Host "    adb shell mkdir -p $DeviceDir/config/truckcrane/calibration"
+    Write-Host "    adb shell rm -f $lcChartsRemote"
+    Write-Host "    adb push $lcChartsLocal $lcChartsRemote"
+    Write-Host "    adb shell mkdir -p $DeviceDir/config/truckcrane"
+    Write-Host "    adb shell rm -f $lcWcRemote"
+    Write-Host "    adb push $lcWcLocal $lcWcRemote"
+    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/truckcrane/calibration")
+    Invoke-Adb @('shell', "rm -f $lcChartsRemote")
+    Invoke-Adb @('push', $lcChartsLocal, $lcChartsRemote)
+    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/truckcrane")
+    Invoke-Adb @('shell', "rm -f $lcWcRemote")
+    Invoke-Adb @('push', $lcWcLocal, $lcWcRemote)
+    Write-Ok "载荷表与工况选择已推送 (selected_key = $LoadChartsSelectedKey)"
+}
+
 # ---- 7 自启 + 验收 ----
 Write-Step '[7/7] 装自启 + 冷启动验收'
 if ($arch -eq 'arm32') {
@@ -929,6 +1366,10 @@ Invoke-Adb @('shell', 'sync')
 if ($DryRun) {
     Write-Host ''
     Write-Host '  [dry-run] adb reboot && 等待首帧'
+    if ($LoadChartsTmp -and (Test-Path -LiteralPath $LoadChartsTmp -PathType Container)) {
+        Remove-Item -LiteralPath $LoadChartsTmp -Recurse -Force -ErrorAction SilentlyContinue
+        $LoadChartsTmp = ''
+    }
     exit 0
 }
 
@@ -951,8 +1392,18 @@ for ($i = 1; $i -le 12; $i++) {
         }
         Write-Host ''
         Write-Ok "=== 出厂部署完成: $Product ($arch) ==="
+        if ($LoadChartsTmp -and (Test-Path -LiteralPath $LoadChartsTmp -PathType Container)) {
+            Remove-Item -LiteralPath $LoadChartsTmp -Recurse -Force -ErrorAction SilentlyContinue
+            $LoadChartsTmp = ''
+        }
         exit 0
     }
     Start-Sleep -Seconds 10
 }
 throw "冷启动验收失败: 60s 内未见 $crate 进程 (查 $DeviceDir/startup.log)"
+} finally {
+    if ($LoadChartsTmp -and (Test-Path -LiteralPath $LoadChartsTmp -PathType Container)) {
+        Remove-Item -LiteralPath $LoadChartsTmp -Recurse -Force -ErrorAction SilentlyContinue
+        $LoadChartsTmp = ''
+    }
+}

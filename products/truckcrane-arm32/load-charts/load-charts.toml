@@ -1,0 +1,46 @@
+# 汽车吊载荷表库索引清单 (config/truckcrane/load-charts/)
+# 唯一源头为主仓本目录; release-stage 同步到发布仓 products/truckcrane-arm32/load-charts/。
+# 每项对应同目录一个单表矩阵 CSV (英文文件名, 防 RK3506 FAT32 U 盘乱码);
+# sha256 为对应 CSV 文件字节的小写 sha256; hook_deducted = false 表示表内数值未扣吊钩重。
+# 各字段均为单行值, 供生成/校验脚本与 bash/PowerShell 极简解析读取。
+
+default = ["urv505wk-cnf-standard"]
+
+[charts.urv505wk-cnf-standard]
+key = "urv505wk-cnf-standard"
+file = "urv505wk-cnf-standard.csv"
+model = "URV505WK-CNF"
+name_zh = "标准工况"
+name_en = "Standard"
+unit = "t"
+hook_deducted = false
+hook_note = "原图未扣 50 kg 吊钩及索具/附件重量，后续按实际钩重核定"
+origin = "原图 URV505WK-CNF 标准工况 RATED LOADS（Unit: kg，按 kg→t 原样换算，保留精确幅度 3.54/5.94/8.34/10.74/13.14）：CAUTION 1 支腿全伸于坚实平整地面并调平；2 额定载荷按起重机强度而非稳定性给出（不超过倾翻载荷 75%）；3 须按车重、装载情况、安装位置、风力、地面条件与操作速度折减；4 吊钩（50 kg）、索具及挂在臂或吊线上的附件重量须从额定载荷中扣除；5 规格如有变更不另行通知；按臂长与幅度查表。"
+sha256 = "69a6455ba1f342182a2ce93fe76bdf51e87e63c55e7175148a79a5a7770e1205"
+kind = "production"
+
+[charts.sany-spc100-side-rear]
+key = "sany-spc100-side-rear"
+file = "sany-spc100-side-rear.csv"
+model = "SANY-SPC100"
+name_zh = "支腿全伸·侧后方"
+name_en = "Full outriggers - Side/Rear 360deg"
+unit = "t"
+hook_deducted = false
+hook_note = "仅开发/台架测试样本，非本机额定能力（三一 SPC100 样本未核实吊钩扣重口径）"
+origin = "三一 SPC100（10 吨级）产品样本主臂性能表（支腿全伸、配重 0.8 t，单位 kg→t），仅开发/台架测试样本，非本机额定能力。"
+sha256 = "9fead1b96fa73e8483ee74c4dbbddea26a35f2d370f3bdab271961df25f03671"
+kind = "sample"
+
+[charts.sany-spc100-front]
+key = "sany-spc100-front"
+file = "sany-spc100-front.csv"
+model = "SANY-SPC100"
+name_zh = "支腿全伸·前方"
+name_en = "Full outriggers - Front"
+unit = "t"
+hook_deducted = false
+hook_note = "仅开发/台架测试样本，非本机额定能力（三一 SPC100 样本未核实吊钩扣重口径）"
+origin = "三一 SPC100（10 吨级）产品样本主臂性能表（支腿全伸、配重 0.8 t，单位 kg→t），仅开发/台架测试样本，非本机额定能力。"
+sha256 = "a9df4ccb63f59c134c63f45a9b0643b89656a646925c8bffcd78ce2eaf97a514"
+kind = "sample"

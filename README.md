@@ -68,6 +68,29 @@ make release-tag TAG=vX.Y.Z
 
 缺省 `sync.sh` 只同步 `flash/*` 与各产品当前文件（`products/<product>-<arch>/` 根及 `usb/` 根下的 `upgrade.tar.gz`、`upgrade.sha256`、`manifest.json`），跳过 `usb/` 下的历史 tag 目录。
 
+## 载荷表工况（truckcrane）
+
+载荷表库在 `products/truckcrane-arm32/load-charts/`（`load-charts.toml` + CSV），由主仓 `config/truckcrane/load-charts/` 逐字节同步入 git。库不进 `config/`，普通 `push` / `deploy` 不会推送它，也不会覆盖现场载荷表 `truck_crane_load_charts.toml` 与工况选择 `truck_crane_working_condition.toml`（两者均为设备自治件）。
+
+仅 `truckcrane` 支持载荷表参数；显式给其它产品传 `--load-charts` / `--list-load-charts`（或 `-LoadCharts` / `-ListLoadCharts`）会报错退出。
+
+```bash
+# 列出可选工况（只读，不要求 artifacts / 设备 / adb；--product 省略时默认 truckcrane）
+./deploy/factory-deploy.sh --product truckcrane --list-load-charts
+./deploy/factory-deploy.sh --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
+./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard --yes
+
+# Windows (管理员)
+.\deploy\factory-deploy.ps1 -Product truckcrane -ListLoadCharts
+.\deploy\factory-deploy.ps1 -Product truckcrane -LoadCharts urv505wk-cnf-standard,sany-spc100-front -DryRun
+.\deploy\factory-deploy.ps1 -Product truckcrane -LoadCharts urv505wk-cnf-standard -Yes
+```
+
+- 未传 `--load-charts` / `-LoadCharts` 时：交互终端且未 `--yes` / `-Yes` 会打印带编号清单并提示输入逗号分隔编号或代号（支持编号、代号、混合；直接回车取清单 `default`；非法或空输入重输；EOF 报错退出）；非交互或带 `--yes` / `-Yes` 时取清单 `default`。
+- 显式传参时逗号分隔去空白；空字符串、空元素、未知代号、重复代号、含 `/` `\` `..` 的代号均报错退出并列出可用代号。
+- 出厂部署在 `custom` 覆盖之后、自启之前逐文件推送所选工况生成的两张 TOML：`config/truckcrane/calibration/truck_crane_load_charts.toml`（`[[tables]]` 按 key 字典序）与 `config/truckcrane/truck_crane_working_condition.toml`（`selected_key` 取用户传入顺序第一项，缺省取清单 `default` 第一项）。`--dry-run` / `-DryRun` 只打印所选工况、`selected_key`、生成文件与推送计划，不调用 adb。
+- 清单中 `hook_deducted = false` 表示原表未扣 50 kg 吊钩及索具/附件重量（如 URV505WK-CNF 原图口径），现场须按实际钩重核定；`kind = "sample"` 为开发/台架测试样本，非本机额定能力。
+
 ## 目录
 
 ```
@@ -81,6 +104,7 @@ product-release/
 ├── products/<product>-<arch>/   ③ 产品文件（清单入 git，运行时走 artifacts）
 │   ├── manifest.json            # 运行时文件清单 (path + sha256)
 │   ├── config/                  # 出厂配置快照（不含设备自治件）
+│   ├── load-charts/             # truckcrane 载荷表库 (load-charts.toml + CSV，入 git)
 │   └── usb/upgrade.sha256       # 最小 USB 升级包的校验值
 ├── custom/                      ④ 产品自定义（公司 / APN / MQTT 模板）
 ├── deploy/                      ⑤⑥ 部署脚本
