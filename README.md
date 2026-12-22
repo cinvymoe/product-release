@@ -77,7 +77,7 @@ make release-tag TAG=vX.Y.Z
 ```bash
 # 列出可选工况（只读，不要求 artifacts / 设备 / adb；--product 省略时默认 truckcrane）
 ./deploy/factory-deploy.sh --product truckcrane --list-load-charts
-./deploy/factory-deploy.sh --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
+./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
 ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard --yes
 
 # Windows (管理员)
