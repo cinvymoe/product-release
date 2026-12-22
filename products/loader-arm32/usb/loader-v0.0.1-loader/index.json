@@ -1,0 +1,13 @@
+{
+  "product": "loader",
+  "arch": "arm32",
+  "tag": "v0.0.1-loader",
+  "version": "0.0.1",
+  "commit": "c0cc63db2c6455b1b801d2df3806403ded0a1ca7",
+  "created_at": "2026-12-22T06:40:01Z",
+  "package": "upgrade.tar.gz",
+  "sha256": "82d869bfcbf6b20c00fe2ceac216e8b37b512036361ace58be655aa4203d90e8",
+  "size": 4864797,
+  "path": "artifacts/products/loader-arm32/usb/loader-v0.0.1-loader/upgrade.tar.gz",
+  "tag_check": "local"
+}
