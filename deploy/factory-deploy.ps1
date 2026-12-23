@@ -851,7 +851,7 @@ function Show-InteractiveGuide {
     Write-Host '现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空'
     if ($gProduct -eq 'truckcrane') {
         $lcNow = if ($gLoadCharts) { $gLoadCharts } else { "库默认 $gLoadChartsDefault" }
-        Write-Host "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；现场工况/载荷表不覆盖"
+        Write-Host "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；旧工况/载荷表会被擦除并替换为所选库表"
     }
     Write-Host ' 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）'
     Write-Host '可选项（仅该产品支持的）:'

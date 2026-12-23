@@ -734,7 +734,7 @@ run_guide() {
 	echo "  - DRY_RUN=1: $g_dry_run（默认 N/0=真实执行；1=只打印计划不改设备）"
 	echo "现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空"
 	if [ "$p" = "truckcrane" ]; then
-		echo "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: ${g_load_charts:-库默认 ${g_load_charts_default:-无}}）；现场工况/载荷表不覆盖"
+		echo "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: ${g_load_charts:-库默认 ${g_load_charts_default:-无}}）；旧工况/载荷表会被擦除并替换为所选库表"
 	fi
 	echo " 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）"
 	echo "可选项（仅该产品支持的）:"
