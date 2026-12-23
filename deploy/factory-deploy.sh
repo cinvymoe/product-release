@@ -2,6 +2,8 @@
 # factory-deploy.sh — Linux 出厂部署（只支持 factory 流程，不支持增量/调试部署）
 #
 # 用法:
+#   ./deploy/factory-deploy.sh --guide          # 交互式部署引导 (选产品/参数/设备 → 计划+注意事项 → 确认)
+#   ./deploy/factory-deploy.sh                  # 交互终端且不带任何参数时同样进入引导
 #   sudo ./deploy/factory-deploy.sh --product loader
 #   sudo ./deploy/factory-deploy.sh --product reachstacker --skip-flash
 #   ./deploy/factory-deploy.sh --product grabber --dry-run
@@ -11,6 +13,11 @@
 #   ./deploy/factory-deploy.sh --product folding --strategy update --boot boot_emmc
 #   ./deploy/factory-deploy.sh --product truckcrane --list-load-charts
 #   ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
+#
+# 产品 (7): folding loader grabber truckcrane reachstacker tripulley excavator
+#   架构/板型/crate:
+#     folding/loader/truckcrane/tripulley  arm32  rk3506        qt-app-<产品>
+#     grabber/reachstacker/excavator       arm64  rk3568-s962   qt-app-<产品>
 #
 # 七步（与交付流程图一致）:
 #   1 校验制品 (sync.sh --verify)
@@ -30,6 +37,7 @@
 #   出厂部署在 custom 覆盖后、自启前生成并逐文件推送 truck_crane_load_charts.toml 与
 #   truck_crane_working_condition.toml (selected_key=用户顺序第一项; 表按 key 字典序)
 #
+# 引导: --guide 或无参交互终端进入；取消/EOF 退出 0，Ctrl+C 退出 130，引导定位为只读计划后确认执行。
 # 退出码: 0 成功 / 1 参数或前置失败 / 2 烧录失败 / 3 部署失败 / 4 验收失败
 
 set -uo pipefail
@@ -55,13 +63,18 @@ ARCH[loader]=arm32;        BOARD[loader]=rk3506;         CRATE[loader]=qt-app-lo
 ARCH[truckcrane]=arm32;    BOARD[truckcrane]=rk3506;     CRATE[truckcrane]=qt-app-truckcrane
 ARCH[grabber]=arm64;       BOARD[grabber]=rk3568-s962;   CRATE[grabber]=qt-app-grabber
 ARCH[reachstacker]=arm64;  BOARD[reachstacker]=rk3568-s962; CRATE[reachstacker]=qt-app-reachstacker
-ALL_PRODUCTS="folding loader truckcrane grabber reachstacker"
+ARCH[tripulley]=arm32;     BOARD[tripulley]=rk3506;      CRATE[tripulley]=qt-app-tripulley
+ARCH[excavator]=arm64;     BOARD[excavator]=rk3568-s962; CRATE[excavator]=qt-app-excavator
+ALL_PRODUCTS="folding loader grabber truckcrane reachstacker tripulley excavator"
 
+ARGC=$#
+GUIDE=0
 PRODUCT=""; SKIP_FLASH=0; SKIP_VERIFY=0; DRY_RUN=0; CUSTOM=""; YES=0
 BOOT_SEL=""; STRATEGY="auto"; LIST_BOOT=0
 LIST_LOAD_CHARTS=0; LOAD_CHARTS_SET=0; LOAD_CHARTS_RAW=""
 while [ $# -gt 0 ]; do
 	case "$1" in
+		--guide)        GUIDE=1; shift ;;
 		--product|-p)   PRODUCT="${2:?--product 需要参数}"; shift 2 ;;
 		--custom|-c)    CUSTOM="${2:?--custom 需要参数}"; shift 2 ;;
 		--boot)         BOOT_SEL="${2:?--boot 需要变体名或文件名}"; shift 2 ;;
@@ -76,7 +89,7 @@ while [ $# -gt 0 ]; do
 		--dry-run|-n)   DRY_RUN=1; shift ;;
 		--yes|-y)       YES=1; shift ;;
 		--list)         printf '%s\n' $ALL_PRODUCTS; exit 0 ;;
-		-h|--help)      sed -n '2,33p' "$0"; exit 0 ;;
+		-h|--help)      sed -n '2,41p' "$0"; exit 0 ;;
 		*)              die "未知参数: $1" 1 ;;
 	esac
 done
@@ -497,6 +510,322 @@ if __name__ == "__main__":
     main()
 PY
 }
+
+# ---- 交互引导 (--guide 或无参交互终端；发布仓部署引导，与主仓 scripts/make-guide.sh 部署部分对齐) ----
+guide_cancel() {
+	printf '\n已取消，未执行任何操作\n'
+	exit 0
+}
+guide_on_signal() {
+	printf '\n已取消，未执行任何操作\n'
+	exit 130
+}
+guide_read_line() {
+	local __var="$1" __prompt="$2" __line=""
+	printf '%s' "$__prompt"
+	if ! IFS= read -r __line; then
+		guide_cancel
+	fi
+	__line="${__line%$'\r'}"
+	__line="${__line#"${__line%%[![:space:]]*}"}"
+	__line="${__line%"${__line##*[![:space:]]}"}"
+	if [ "$__line" = "q" ] || [ "$__line" = "Q" ]; then
+		guide_cancel
+	fi
+	printf -v "$__var" '%s' "$__line"
+}
+guide_ask_yn() {
+	local __var="$1" __prompt="$2" __ans="" __lc=""
+	guide_read_line __ans "$__prompt"
+	__lc="${__ans,,}"
+	if [ "$__lc" = "y" ] || [ "$__lc" = "yes" ]; then
+		printf -v "$__var" '%s' 1
+	else
+		printf -v "$__var" '%s' 0
+	fi
+}
+
+run_guide() {
+	trap guide_on_signal INT TERM
+	local -a product_list=($ALL_PRODUCTS)
+	local p="" choice="" i="" p_arch="" p_board="" p_crate=""
+	echo "==================== 发布仓部署引导 (factory-deploy) ===================="
+	echo "请选择产品（输入编号 1-7 或产品名；输入 q 取消）:"
+	for i in "${!product_list[@]}"; do
+		p="${product_list[$i]}"
+		printf '  %d) %-12s (%s / %s, crate %s)\n' "$((i + 1))" "$p" "${ARCH[$p]}" "${BOARD[$p]}" "${CRATE[$p]}"
+	done
+	while true; do
+		guide_read_line choice "请选择产品 [1-7 或产品名]: "
+		if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#product_list[@]} )); then
+			p="${product_list[$((choice - 1))]}"
+			break
+		fi
+		local hit=0
+		for i in "${product_list[@]}"; do
+			if [ "$choice" = "$i" ]; then p="$i"; hit=1; break; fi
+		done
+		if [ "$hit" = "1" ]; then break; fi
+		echo "无效选择，请重新输入编号 1-7 或产品名（$ALL_PRODUCTS）。"
+	done
+	p_arch="${ARCH[$p]}"; p_board="${BOARD[$p]}"; p_crate="${CRATE[$p]}"
+	echo
+	echo "产品: $p ($p_arch / $p_board / $p_crate)"
+
+	# 第 2 步：补部署参数（只对支持的产品显示）
+	local g_custom="" g_boot="" g_boot_supported=0 g_boot_default="" g_boot_available=""
+	local g_strategy="auto" g_load_charts="" g_load_charts_supported=0
+	local g_load_charts_default="" g_load_charts_keys=""
+	local g_skip_flash=0 g_skip_verify=0 g_dry_run=0
+	local boot_vf="$REPO_ROOT/flash/$p_board/boot-variants.toml"
+
+	echo
+	echo "---- 补部署参数（直接回车用默认；输入 q 取消）----"
+	guide_read_line g_custom "CUSTOM（可选，公司/APN/MQTT 覆盖代号，对应 custom/<代号>；空=不覆盖）: "
+
+	if [ "$p_arch" = "arm32" ] && [ -f "$boot_vf" ]; then
+		g_boot_supported=1
+		g_boot_default="$(variants_default "$boot_vf")"
+		local vn="" vf_file="" vdesc="" vmark=""
+		echo "可用 boot 变体 (板型 $p_board，等价 --list-boot):"
+		for vn in $(variants_names "$boot_vf"); do
+			vf_file="$(variants_get "$boot_vf" "$vn" file)"
+			vdesc="$(variants_get "$boot_vf" "$vn" description)"
+			vmark=""
+			[ "$vn" = "$g_boot_default" ] && vmark=" [default]"
+			echo "  $vn  $vf_file$vmark  $vdesc"
+			g_boot_available="${g_boot_available:+$g_boot_available, }$vn"
+		done
+		guide_read_line g_boot "BOOT（可选，变体名或文件名；直接回车=清单 default ${g_boot_default:-无}）: "
+	fi
+
+	while true; do
+		local strategy_in=""
+		guide_read_line strategy_in "STRATEGY [auto|partition|update，回车默认 auto（ARM32 默认 partition，ARM64 默认 update）]: "
+		if [ -z "$strategy_in" ]; then g_strategy="auto"; break; fi
+		case "$strategy_in" in
+			auto|partition|update) g_strategy="$strategy_in"; break ;;
+			*) echo "无效 STRATEGY='${strategy_in}'，请输入 auto、partition 或 update（直接回车用默认 auto）。" ;;
+		esac
+	done
+
+	if [ "$p" = "truckcrane" ]; then
+		g_load_charts_supported=1
+		local lc_file="$LOAD_CHARTS_LIB/load-charts.toml"
+		if [ -f "$lc_file" ]; then
+			g_load_charts_keys="$(grep -E '^\[charts\.' "$lc_file" 2>/dev/null | sed -E 's/^\[charts\.([^]]+)\].*/\1/' | paste -sd',' -)"
+			g_load_charts_default="$(awk -F'"' '/^[[:space:]]*default[[:space:]]*=/{for(i=2;i<=NF;i+=2){if($i!=""){printf "%s%s",(n++?",":""),$i}}; exit}' "$lc_file" 2>/dev/null)"
+		fi
+		if command -v python3 >/dev/null 2>&1; then
+			echo "可用载荷表工况 (等价 --list-load-charts):"
+			load_charts_py list "$LOAD_CHARTS_LIB" || true
+		fi
+		guide_read_line g_load_charts "LOAD_CHARTS（可选，逗号分隔代号；可用: ${g_load_charts_keys:-无}；库默认: ${g_load_charts_default:-无}；空=库默认）: "
+	fi
+
+	guide_ask_yn g_skip_flash "SKIP_FLASH=1? [y/N]（跳过烧录固件；默认 N）: "
+	guide_ask_yn g_skip_verify "SKIP_VERIFY=1? [y/N]（跳过制品校验；默认 N）: "
+	guide_ask_yn g_dry_run "DRY_RUN=1? [y/N]（只打印计划不改设备；默认 N）: "
+
+	# 第 3 步：目标设备/序列号（只读 adb devices；失败/0 台不中断）
+	echo
+	local g_serial="" g_multi_device=0 g_device_status=""
+	local -a g_devices=()
+	local adb_ok=0 adb_out="" dline="" dserial="" dstate="" d_rest=""
+	if command -v adb >/dev/null 2>&1; then
+		if adb_out="$(adb devices 2>/dev/null)"; then adb_ok=1; fi
+	fi
+	if [ "$adb_ok" = "1" ]; then
+		while IFS= read -r dline; do
+			dline="${dline%$'\r'}"
+			[ -z "$dline" ] && continue
+			[[ "$dline" == "List of devices attached"* ]] && continue
+			[[ "$dline" == "*"* ]] && continue
+			read -r dserial dstate d_rest <<< "$dline" || true
+			if [ "${dstate:-}" = "device" ] && [ -n "${dserial:-}" ]; then
+				g_devices+=("$dserial")
+			fi
+		done <<< "$adb_out"
+	fi
+	if [ "${#g_devices[@]}" -eq 0 ]; then
+		echo "未检测到 adb 设备"
+		g_device_status="未检测到 adb 设备"
+	elif [ "${#g_devices[@]}" -eq 1 ]; then
+		g_serial="${g_devices[0]}"
+		echo "检测到 1 台 adb 设备: ${g_serial}（自动采用 SERIAL=${g_serial}）"
+		g_device_status="SERIAL=${g_serial}"
+	else
+		g_multi_device=1
+		echo "检测到多台 adb 设备，请选择目标设备（输入编号或序列号；多台设备必须用 SERIAL=<序列号> 指定）:"
+		for i in "${!g_devices[@]}"; do
+			printf '  %d) %s\n' "$((i + 1))" "${g_devices[$i]}"
+		done
+		while true; do
+			local dev_choice=""
+			guide_read_line dev_choice "请选择目标设备（编号或序列号；输入 q 取消）: "
+			if [[ "$dev_choice" =~ ^[0-9]+$ ]] && (( dev_choice >= 1 && dev_choice <= ${#g_devices[@]} )); then
+				g_serial="${g_devices[$((dev_choice - 1))]}"
+				break
+			fi
+			local matched=0 d=""
+			for d in "${g_devices[@]}"; do
+				if [ "$d" = "$dev_choice" ]; then g_serial="$d"; matched=1; break; fi
+			done
+			if [ "$matched" = "1" ]; then break; fi
+			echo "无效选择，请重新输入编号或完整序列号（输入 q 取消）。"
+		done
+		g_device_status="SERIAL=${g_serial}"
+	fi
+
+	# 第 4 步：本次计划 + 注意事项
+	local make_equiv="make deploy PRODUCT=$p"
+	local script_equiv=""
+	if [ -n "$g_serial" ]; then
+		script_equiv="sudo env ANDROID_SERIAL=$g_serial ./deploy/factory-deploy.sh --product $p"
+	else
+		script_equiv="sudo ./deploy/factory-deploy.sh --product $p"
+	fi
+	if [ -n "$g_custom" ]; then make_equiv="$make_equiv CUSTOM=$g_custom"; script_equiv="$script_equiv --custom $g_custom"; fi
+	if [ "$g_boot_supported" = "1" ] && [ -n "$g_boot" ]; then make_equiv="$make_equiv BOOT=$g_boot"; script_equiv="$script_equiv --boot $g_boot"; fi
+	make_equiv="$make_equiv STRATEGY=$g_strategy"
+	script_equiv="$script_equiv --strategy $g_strategy"
+	if [ "$g_load_charts_supported" = "1" ] && [ -n "$g_load_charts" ]; then make_equiv="$make_equiv LOAD_CHARTS=$g_load_charts"; script_equiv="$script_equiv --load-charts $g_load_charts"; fi
+	if [ "$g_skip_flash" = "1" ]; then make_equiv="$make_equiv SKIP_FLASH=1"; script_equiv="$script_equiv --skip-flash"; fi
+	if [ "$g_skip_verify" = "1" ]; then make_equiv="$make_equiv SKIP_VERIFY=1"; script_equiv="$script_equiv --skip-verify"; fi
+	if [ "$g_dry_run" = "1" ]; then make_equiv="$make_equiv DRY_RUN=1"; script_equiv="$script_equiv --dry-run"; fi
+	if [ "${SKIP_SYNC:-0}" = "1" ]; then make_equiv="$make_equiv SKIP_SYNC=1"; fi
+	if [ -n "$g_serial" ]; then make_equiv="$make_equiv SERIAL=$g_serial"; fi
+	make_equiv="$make_equiv YES=1"
+	script_equiv="$script_equiv --yes"
+
+	echo
+	echo "==================== 本次计划 + 注意事项 ===================="
+	echo "产品: $p"
+	echo "架构/板型/crate: $p_arch / $p_board / $p_crate"
+	echo "部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane) → 装自启 + 冷启动验收"
+	if [ "${SKIP_SYNC:-0}" = "1" ]; then
+		echo "执行流程: SKIP_SYNC=1 跳过 deploy/lib/sync.sh，直接 sudo ./deploy/factory-deploy.sh --product $p ..."
+	else
+		echo "执行流程: 先运行 deploy/lib/sync.sh 同步制品，成功后再 sudo ./deploy/factory-deploy.sh --product $p ..."
+	fi
+	echo "等价命令 (make): $make_equiv"
+	echo "等价命令 (脚本): $script_equiv"
+	echo "目标设备: $g_device_status"
+	if [ -n "$g_serial" ]; then
+		echo "序列号 (SERIAL→ANDROID_SERIAL): $g_serial"
+	else
+		echo "序列号 (SERIAL→ANDROID_SERIAL): 未指定（未检测到 adb 设备；确认执行时再连接 adb 设备）"
+	fi
+	echo "参数当前值与默认值:"
+	echo "  - CUSTOM: ${g_custom:-（空）}（默认: 空=不覆盖；指定时用 custom/<代号> 覆盖公司/APN/MQTT）"
+	if [ "$g_boot_supported" = "1" ]; then
+		echo "  - BOOT: ${g_boot:-（空，使用清单 default ${g_boot_default}）}（默认: flash/$p_board/boot-variants.toml 的 default=${g_boot_default}；空=默认；仅 ARM32 有 boot-variants 的产品）"
+	else
+		echo "  - BOOT: 不适用（仅 ARM32 有 boot-variants 的产品支持）"
+	fi
+	echo "  - STRATEGY: $g_strategy（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
+	if [ "$g_load_charts_supported" = "1" ]; then
+		echo "  - LOAD_CHARTS: ${g_load_charts:-（空，使用库默认 ${g_load_charts_default:-无}）}（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）"
+	else
+		echo "  - LOAD_CHARTS: 不适用（仅 truckcrane）"
+	fi
+	echo "  - SKIP_FLASH=1: $g_skip_flash（默认 N/0=烧录固件；1=跳过烧录）"
+	echo "  - SKIP_VERIFY=1: $g_skip_verify（默认 N/0=校验制品 sha256；1=跳过校验）"
+	echo "  - DRY_RUN=1: $g_dry_run（默认 N/0=真实执行；1=只打印计划不改设备）"
+	echo "现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空"
+	if [ "$p" = "truckcrane" ]; then
+		echo "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: ${g_load_charts:-库默认 ${g_load_charts_default:-无}}）；现场工况/载荷表不覆盖"
+	fi
+	echo " 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）"
+	echo "可选项（仅该产品支持的）:"
+	echo "  - CUSTOM=<代号>（可选，公司/APN/MQTT 覆盖，对应 custom/<代号>）"
+	if [ "$g_boot_supported" = "1" ]; then
+		echo "  - BOOT=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: ${g_boot_available:-无}；默认 ${g_boot_default}）"
+	fi
+	echo "  - STRATEGY=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
+	if [ "$g_load_charts_supported" = "1" ]; then
+		echo "  - LOAD_CHARTS=<k1,k2>（仅 truckcrane；可用: ${g_load_charts_keys:-无}；库默认: ${g_load_charts_default:-无}）"
+	fi
+	echo "  - SKIP_FLASH=1 / SKIP_VERIFY=1 / DRY_RUN=1"
+	echo "  - SKIP_SYNC=1（跳过 deploy/lib/sync.sh 制品同步）"
+	echo "  - YES=1（非交互确认，--yes）"
+	echo "  - SERIAL=<序列号>（多台设备时指定；作为 ANDROID_SERIAL 传给 adb）"
+	echo "注意事项:"
+	echo "  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认"
+	echo "  - 保护说明: --yes/YES=1 仅用于确认，不绕过任何校验与保护"
+	echo "  - 保护说明: 设备身份台账 precheck/postcheck（执行前 precheck、部署/启动后 postcheck）"
+	echo "  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（BOOT 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）"
+	echo "  - 保护说明: truckcrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane 生效；selected_key=第一项，缺省取库默认）"
+	if [ "$g_multi_device" = "1" ]; then
+		echo "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（已选择 SERIAL=$g_serial）"
+	elif [ -n "$g_serial" ]; then
+		echo "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（当前单台自动采用 SERIAL=$g_serial）"
+	else
+		echo "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备"
+	fi
+	if [ "$g_device_status" = "未检测到 adb 设备" ]; then
+		echo "  - 未检测到 adb 设备：计划仍可生成，实际执行时会连接 adb 设备（请先连接设备或检查 adb）"
+	fi
+	if [ "$g_dry_run" = "1" ]; then
+		echo "  - DRY_RUN=1 预演：不实际执行 sync.sh、不改设备；仅打印 factory-deploy.sh --dry-run 计划"
+	fi
+	if [ "${SKIP_SYNC:-0}" = "1" ]; then
+		echo "  - SKIP_SYNC=1：跳过 deploy/lib/sync.sh 同步，确认后直接 sudo 部署"
+	fi
+	echo "下一步:"
+	echo "  - 设备会重启并冷启动验收（脚本等待 pidof $p_crate；失败退出码 4）"
+	echo "  - 用 adb devices 确认设备在线；查看设备日志 /data/local/tmp/qt-rust-demo/startup.log"
+	echo "  - 预演可执行: make deploy PRODUCT=$p DRY_RUN=1"
+	echo "  - 再次部署可执行: make deploy PRODUCT=$p [修饰符]"
+	echo "=============================================================="
+
+	# 第 5 步：确认并执行（取消/EOF 退出 0；破坏性额外确认 YES）
+	local confirm_ans="" yes_ans=""
+	guide_read_line confirm_ans "确认执行? [y/N]: "
+	case "${confirm_ans,,}" in
+		y|yes) ;;
+		*) guide_cancel ;;
+	esac
+	guide_read_line yes_ans "破坏性操作二次确认，请输入 YES: "
+	if [ "${yes_ans,,}" != "yes" ]; then
+		guide_cancel
+	fi
+
+	local -a deploy_args=("--product" "$p" "--yes")
+	if [ -n "$g_custom" ]; then deploy_args+=("--custom" "$g_custom"); fi
+	if [ -n "$g_boot" ]; then deploy_args+=("--boot" "$g_boot"); fi
+	deploy_args+=("--strategy" "$g_strategy")
+	if [ -n "$g_load_charts" ]; then deploy_args+=("--load-charts" "$g_load_charts"); fi
+	if [ "$g_skip_flash" = "1" ]; then deploy_args+=("--skip-flash"); fi
+	if [ "$g_skip_verify" = "1" ]; then deploy_args+=("--skip-verify"); fi
+	if [ "$g_dry_run" = "1" ]; then deploy_args+=("--dry-run"); fi
+
+	if [ "${SKIP_SYNC:-0}" = "1" ]; then
+		echo "跳过制品同步 (SKIP_SYNC=1)"
+	elif [ "$g_dry_run" = "1" ]; then
+		echo "[dry-run] 预演模式不实际执行制品同步: bash \"$REPO_ROOT/deploy/lib/sync.sh\"（正式执行会先同步制品；可显式 SKIP_SYNC=1 跳过）"
+	else
+		echo "同步制品: bash \"$REPO_ROOT/deploy/lib/sync.sh\""
+		local sync_rc=0
+		bash "$REPO_ROOT/deploy/lib/sync.sh"
+		sync_rc=$?
+		if [ "$sync_rc" -ne 0 ]; then
+			echo "制品同步失败 (exit $sync_rc)，已中止，未执行 factory-deploy.sh" >&2
+			exit "$sync_rc"
+		fi
+	fi
+
+	echo "执行: $script_equiv"
+	if [ -n "$g_serial" ]; then
+		exec sudo env ANDROID_SERIAL="$g_serial" "$REPO_ROOT/deploy/factory-deploy.sh" "${deploy_args[@]}"
+	else
+		exec sudo "$REPO_ROOT/deploy/factory-deploy.sh" "${deploy_args[@]}"
+	fi
+}
+
+if [ "$GUIDE" = "1" ] || { [ "$ARGC" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; }; then
+	run_guide
+fi
 
 [ -n "$PRODUCT" ] || [ "$LIST_BOOT" = "1" ] || [ "$LIST_LOAD_CHARTS" = "1" ] || die "必须指定 --product <$(echo $ALL_PRODUCTS | tr ' ' '|')>"
 if [ -n "$PRODUCT" ]; then
