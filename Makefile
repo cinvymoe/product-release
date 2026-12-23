@@ -82,8 +82,8 @@ define HELP_TEXT
 
 make deploy 说明:
   - 等价于: ./deploy/lib/sync.sh && sudo ./deploy/factory-deploy.sh --product <产品> [参数...]
-  - 不绕过任何既有保护: --yes/YES=1、多台设备 SERIAL=<序列号>、设备身份台账 precheck/postcheck、
-    boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane LOAD_CHARTS 工况校验等全部保留。
+  - 不绕过任何既有保护: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、
+    truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）。
   - 缺少 PRODUCT 或 PRODUCT 非法时报错退出非 0 并列出 7 个产品。
   - 透传的修饰符:
       CUSTOM=<名称>         覆盖 company/APN/MQTT 配置 (--custom)

@@ -753,7 +753,7 @@ run_guide() {
 	echo "注意事项:"
 	echo "  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认"
 	echo "  - 保护说明: --yes/YES=1 仅用于确认，不绕过任何校验与保护"
-	echo "  - 保护说明: 设备身份台账 precheck/postcheck（执行前 precheck、部署/启动后 postcheck）"
+	echo "  - 保护说明: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）"
 	echo "  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（BOOT 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）"
 	echo "  - 保护说明: truckcrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane 生效；selected_key=第一项，缺省取库默认）"
 	if [ "$g_multi_device" = "1" ]; then
