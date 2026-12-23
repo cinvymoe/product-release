@@ -3,9 +3,9 @@
 # 说明:
 #   - 本 Makefile 只做引导与包装，不改 deploy/lib/sync.sh 与 deploy/factory-deploy.sh 的部署与保护逻辑。
 #   - make deploy 会先运行 deploy/lib/sync.sh 同步制品（SKIP_SYNC=1 跳过），再用 sudo 运行 factory-deploy.sh。
-#   - 缺少 PRODUCT 或 PRODUCT 非法时会报错退出非 0 并列出 7 个产品。
+#   - 缺少 PRODUCT 或 PRODUCT 非法时会报错退出非 0 并列出 8 个产品。
 
-PRODUCTS := folding loader grabber truckcrane reachstacker tripulley excavator
+PRODUCTS := folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane
 
 MAKEFILE_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
@@ -19,10 +19,10 @@ DRY_RUN_MAKE := $(findstring n,$(firstword -$(MAKEFLAGS)))
 # deploy 参数校验（解析期执行，make -n deploy 同样生效）。
 ifneq (,$(filter deploy,$(MAKECMDGOALS)))
 ifeq ($(strip $(PRODUCT)),)
-$(error 缺少 PRODUCT: 请指定 7 个产品之一 (folding loader grabber truckcrane reachstacker tripulley excavator)，例如 make deploy PRODUCT=tripulley)
+$(error 缺少 PRODUCT: 请指定 8 个产品之一 (folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane)，例如 make deploy PRODUCT=tripulley)
 endif
 ifeq ($(filter $(PRODUCT),$(PRODUCTS)),)
-$(error 非法 PRODUCT=$(PRODUCT): 可选 7 个产品为 (folding loader grabber truckcrane reachstacker tripulley excavator))
+$(error 非法 PRODUCT=$(PRODUCT): 可选 8 个产品为 (folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane))
 endif
 endif
 
@@ -77,19 +77,19 @@ define HELP_TEXT
   make deploy PRODUCT=<产品> [修饰符]      先同步制品 (deploy/lib/sync.sh)，再 sudo 出厂部署
   make help                               打印本帮助
 
-产品 (7 个):
-  folding loader grabber truckcrane reachstacker tripulley excavator
+产品 (8 个):
+  folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane
 
 make deploy 说明:
   - 等价于: ./deploy/lib/sync.sh && sudo ./deploy/factory-deploy.sh --product <产品> [参数...]
   - 不绕过任何既有保护: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、
-    truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）。
-  - 缺少 PRODUCT 或 PRODUCT 非法时报错退出非 0 并列出 7 个产品。
+    truckcrane/lorrycrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）。
+  - 缺少 PRODUCT 或 PRODUCT 非法时报错退出非 0 并列出 8 个产品。
   - 透传的修饰符:
       CUSTOM=<名称>         覆盖 company/APN/MQTT 配置 (--custom)
       BOOT=<变体名>          仅 ARM32 支持 boot-variants 的产品 (--boot)
       STRATEGY=auto|partition|update  烧录策略 (--strategy，ARM32 默认 partition / ARM64 默认 update)
-      LOAD_CHARTS=<k1,k2>    仅 truckcrane 载荷表工况 (--load-charts)
+      LOAD_CHARTS=<k1,k2>    仅 truckcrane/lorrycrane 载荷表工况 (--load-charts)
       SKIP_FLASH=1           跳过烧录 (--skip-flash)
       SKIP_VERIFY=1          跳过制品校验 (--skip-verify)
       DRY_RUN=1              只打印计划 (--dry-run)

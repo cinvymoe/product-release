@@ -13,11 +13,12 @@
 #   ./deploy/factory-deploy.sh --product folding --strategy update --boot boot_emmc
 #   ./deploy/factory-deploy.sh --product truckcrane --list-load-charts
 #   ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
+#   ./deploy/factory-deploy.sh --product lorrycrane --load-charts urv505wk-cnf-standard --dry-run
 #
-# 产品 (7): folding loader grabber truckcrane reachstacker tripulley excavator
+# 产品 (8): folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane
 #   架构/板型/crate:
-#     folding/loader/truckcrane/tripulley  arm32  rk3506        qt-app-<产品>
-#     grabber/reachstacker/excavator       arm64  rk3568-s962   qt-app-<产品>
+#     folding/loader/truckcrane/tripulley/lorrycrane  arm32  rk3506        qt-app-<产品>
+#     grabber/reachstacker/excavator                  arm64  rk3568-s962   qt-app-<产品>
 #
 # 七步（与交付流程图一致）:
 #   1 校验制品 (sync.sh --verify)
@@ -31,11 +32,11 @@
 # boot 变体: --boot <变体名或文件名>；不传=flash/<board>/boot-variants.toml 的 default。
 # 整包 update.img 装的是厂家原版 boot，不按变体清单；整包模式只允许缺省 boot 变体。
 #
-# 载荷表工况 (仅 truckcrane):
-#   --list-load-charts  只读列出 products/truckcrane-arm32/load-charts/ 可选工况 (不需要制品/设备/adb)
+# 载荷表工况 (仅 truckcrane / lorrycrane):
+#   --list-load-charts  只读列出 products/<product>-arm32/load-charts/ 可选工况 (不需要制品/设备/adb; 省略产品默认 truckcrane)
 #   --load-charts <k1,k2>  按代号多选; 不传时交互终端弹编号菜单(回车=default)，非交互/--yes 取 default
-#   出厂部署在 custom 覆盖后、自启前生成并逐文件推送 truck_crane_load_charts.toml 与
-#   truck_crane_working_condition.toml (selected_key=用户顺序第一项; 表按 key 字典序)
+#   出厂部署在 custom 覆盖后、自启前生成并逐文件推送 <prefix>_load_charts.toml 与
+#   <prefix>_working_condition.toml (prefix: truck_crane / lorry_crane; selected_key=用户顺序第一项; 表按 key 字典序)
 #
 # 引导: --guide 或无参交互终端进入；取消/EOF 退出 0，Ctrl+C 退出 130，引导定位为只读计划后确认执行。
 # 退出码: 0 成功 / 1 参数或前置失败 / 2 烧录失败 / 3 部署失败 / 4 验收失败
@@ -65,7 +66,8 @@ ARCH[grabber]=arm64;       BOARD[grabber]=rk3568-s962;   CRATE[grabber]=qt-app-g
 ARCH[reachstacker]=arm64;  BOARD[reachstacker]=rk3568-s962; CRATE[reachstacker]=qt-app-reachstacker
 ARCH[tripulley]=arm32;     BOARD[tripulley]=rk3506;      CRATE[tripulley]=qt-app-tripulley
 ARCH[excavator]=arm64;     BOARD[excavator]=rk3568-s962; CRATE[excavator]=qt-app-excavator
-ALL_PRODUCTS="folding loader grabber truckcrane reachstacker tripulley excavator"
+ARCH[lorrycrane]=arm32;    BOARD[lorrycrane]=rk3506;     CRATE[lorrycrane]=qt-app-lorrycrane
+ALL_PRODUCTS="folding loader grabber truckcrane reachstacker tripulley excavator lorrycrane"
 
 ARGC=$#
 GUIDE=0
@@ -89,7 +91,7 @@ while [ $# -gt 0 ]; do
 		--dry-run|-n)   DRY_RUN=1; shift ;;
 		--yes|-y)       YES=1; shift ;;
 		--list)         printf '%s\n' $ALL_PRODUCTS; exit 0 ;;
-		-h|--help)      sed -n '2,41p' "$0"; exit 0 ;;
+		-h|--help)      sed -n '2,42p' "$0"; exit 0 ;;
 		*)              die "未知参数: $1" 1 ;;
 	esac
 done
@@ -145,8 +147,20 @@ variants_available() {
 	echo "${out:-无}"
 }
 
-# ---- 载荷表库 (truckcrane: products/truckcrane-arm32/load-charts; python3 标准库解析/校验/生成) ----
-LOAD_CHARTS_LIB="$REPO_ROOT/products/truckcrane-arm32/load-charts"
+# ---- 载荷表库 (truckcrane/lorrycrane: products/<product>-arm32/load-charts; python3 标准库解析/校验/生成) ----
+load_charts_lib() { printf '%s\n' "$REPO_ROOT/products/$1-arm32/load-charts"; }
+load_charts_prefix() {
+	case "$1" in
+		truckcrane) printf '%s' 'truck_crane' ;;
+		lorrycrane) printf '%s' 'lorry_crane' ;;
+		*) return 1 ;;
+	esac
+}
+if [ "$PRODUCT" = "lorrycrane" ]; then
+	LOAD_CHARTS_LIB="$(load_charts_lib lorrycrane)"
+else
+	LOAD_CHARTS_LIB="$(load_charts_lib truckcrane)"
+fi
 
 load_charts_py() {
 	python3 - "$@" <<'PY'
@@ -413,19 +427,28 @@ def toml_escape(s):
     return '"' + "".join(out) + '"'
 
 
-def generate(lib, keys, outdir):
+PRODUCT_HEAD = {
+    "truckcrane": ("truck_crane", "油压汽车吊"),
+    "lorrycrane": ("lorry_crane", "随车吊"),
+}
+
+
+def generate(lib, keys, outdir, product):
     for k in keys:
         if k not in lib["charts"]:
             raise LibError(f"内部错误: 未知载荷表代号 {k!r}")
+    if product not in PRODUCT_HEAD:
+        raise LibError(f"内部错误: 未知产品 {product!r}")
+    prefix, crane_label = PRODUCT_HEAD[product]
     selected_key = keys[0]
     sorted_keys = sorted(keys)
     selected_list = ",".join(keys)
     hook_warning = any(not lib["charts"][k]["hook_deducted"] for k in keys)
     lines = [
-        "# 油压汽车吊载荷表 (臂长 × 幅度 → 额定载荷)",
+        f"# {crane_label}载荷表 (臂长 × 幅度 → 额定载荷)",
         "#",
-        "# 本文件由发布仓 deploy/factory-deploy 按所选工况生成 (载荷表库: products/truckcrane-arm32/load-charts/)。",
-        f"# 所选工况(用户顺序): {selected_list}; selected_key = {toml_escape(selected_key)} (见 truck_crane_working_condition.toml)。",
+        f"# 本文件由发布仓 deploy/factory-deploy 按所选工况生成 (载荷表库: products/{product}-arm32/load-charts/)。",
+        f"# 所选工况(用户顺序): {selected_list}; selected_key = {toml_escape(selected_key)} (见 {prefix}_working_condition.toml)。",
         "# 数值来源: 载荷表库 CSV (unit = t, 原表数值原样换算, 保留精确幅度; 各表 hook_note 见载荷表库清单)。",
     ]
     if hook_warning:
@@ -458,15 +481,15 @@ def generate(lib, keys, outdir):
     charts_text = "\n".join(lines) + "\n"
     wc_text = "\n".join([
         "# 选中载荷表配置 (设备自治: push/升级不覆盖)",
-        "# selected_key = 当前选中的载荷表 key, 须存在于 truck_crane_load_charts.toml",
+        f"# selected_key = 当前选中的载荷表 key, 须存在于 {prefix}_load_charts.toml",
         "# 支持任意表 key; 旧版 condition = full/half/none 读取时自动迁移为对应表 key",
         "# 键缺失/取值非法/指向已删除表 → 启动回退第一张有效表并原子写回",
         f"selected_key = {toml_escape(selected_key)}",
     ]) + "\n"
     os.makedirs(outdir, exist_ok=True)
-    with open(os.path.join(outdir, "truck_crane_load_charts.toml"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(outdir, f"{prefix}_load_charts.toml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(charts_text)
-    with open(os.path.join(outdir, "truck_crane_working_condition.toml"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(outdir, f"{prefix}_working_condition.toml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(wc_text)
 
 
@@ -494,12 +517,13 @@ def main():
             for k in keys:
                 print(k)
         elif cmd == "generate":
-            if len(sys.argv) < 5:
-                die("内部用法错误: generate 需要输出目录与至少一个代号")
+            if len(sys.argv) < 6:
+                die("内部用法错误: generate 需要输出目录、产品与至少一个代号")
             outdir = sys.argv[3]
-            keys = sys.argv[4:]
+            product = sys.argv[4]
+            keys = sys.argv[5:]
             lib = load_library(libdir)
-            generate(lib, keys, outdir)
+            generate(lib, keys, outdir, product)
         else:
             die(f"内部用法错误: 未知子命令 {cmd}")
     except LibError as e:
@@ -550,13 +574,13 @@ run_guide() {
 	local -a product_list=($ALL_PRODUCTS)
 	local p="" choice="" i="" p_arch="" p_board="" p_crate=""
 	echo "==================== 发布仓部署引导 (factory-deploy) ===================="
-	echo "请选择产品（输入编号 1-7 或产品名；输入 q 取消）:"
+	echo "请选择产品（输入编号 1-8 或产品名；输入 q 取消）:"
 	for i in "${!product_list[@]}"; do
 		p="${product_list[$i]}"
 		printf '  %d) %-12s (%s / %s, crate %s)\n' "$((i + 1))" "$p" "${ARCH[$p]}" "${BOARD[$p]}" "${CRATE[$p]}"
 	done
 	while true; do
-		guide_read_line choice "请选择产品 [1-7 或产品名]: "
+		guide_read_line choice "请选择产品 [1-8 或产品名]: "
 		if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#product_list[@]} )); then
 			p="${product_list[$((choice - 1))]}"
 			break
@@ -566,7 +590,7 @@ run_guide() {
 			if [ "$choice" = "$i" ]; then p="$i"; hit=1; break; fi
 		done
 		if [ "$hit" = "1" ]; then break; fi
-		echo "无效选择，请重新输入编号 1-7 或产品名（$ALL_PRODUCTS）。"
+		echo "无效选择，请重新输入编号 1-8 或产品名（$ALL_PRODUCTS）。"
 	done
 	p_arch="${ARCH[$p]}"; p_board="${BOARD[$p]}"; p_crate="${CRATE[$p]}"
 	echo
@@ -609,16 +633,17 @@ run_guide() {
 		esac
 	done
 
-	if [ "$p" = "truckcrane" ]; then
+	if [ "$p" = "truckcrane" ] || [ "$p" = "lorrycrane" ]; then
 		g_load_charts_supported=1
-		local lc_file="$LOAD_CHARTS_LIB/load-charts.toml"
+		local lc_lib="$(load_charts_lib "$p")"
+		local lc_file="$lc_lib/load-charts.toml"
 		if [ -f "$lc_file" ]; then
 			g_load_charts_keys="$(grep -E '^\[charts\.' "$lc_file" 2>/dev/null | sed -E 's/^\[charts\.([^]]+)\].*/\1/' | paste -sd',' -)"
 			g_load_charts_default="$(awk -F'"' '/^[[:space:]]*default[[:space:]]*=/{for(i=2;i<=NF;i+=2){if($i!=""){printf "%s%s",(n++?",":""),$i}}; exit}' "$lc_file" 2>/dev/null)"
 		fi
 		if command -v python3 >/dev/null 2>&1; then
 			echo "可用载荷表工况 (等价 --list-load-charts):"
-			load_charts_py list "$LOAD_CHARTS_LIB" || true
+			load_charts_py list "$lc_lib" || true
 		fi
 		guide_read_line g_load_charts "LOAD_CHARTS（可选，逗号分隔代号；可用: ${g_load_charts_keys:-无}；库默认: ${g_load_charts_default:-无}；空=库默认）: "
 	fi
@@ -631,7 +656,7 @@ run_guide() {
 	echo
 	local g_serial="" g_multi_device=0 g_device_status=""
 	local -a g_devices=()
-	local adb_ok=0 adb_out="" dline="" dserial="" dstate="" d_rest=""
+	local adb_ok=0 adb_out="" dline="" dserial="" dstate="" _d_rest=""
 	if command -v adb >/dev/null 2>&1; then
 		if adb_out="$(adb devices 2>/dev/null)"; then adb_ok=1; fi
 	fi
@@ -641,7 +666,7 @@ run_guide() {
 			[ -z "$dline" ] && continue
 			[[ "$dline" == "List of devices attached"* ]] && continue
 			[[ "$dline" == "*"* ]] && continue
-			read -r dserial dstate d_rest <<< "$dline" || true
+			read -r dserial dstate _d_rest <<< "$dline" || true
 			if [ "${dstate:-}" = "device" ] && [ -n "${dserial:-}" ]; then
 				g_devices+=("$dserial")
 			fi
@@ -702,7 +727,7 @@ run_guide() {
 	echo "==================== 本次计划 + 注意事项 ===================="
 	echo "产品: $p"
 	echo "架构/板型/crate: $p_arch / $p_board / $p_crate"
-	echo "部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane) → 装自启 + 冷启动验收"
+	echo "部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane/lorrycrane) → 装自启 + 冷启动验收"
 	if [ "${SKIP_SYNC:-0}" = "1" ]; then
 		echo "执行流程: SKIP_SYNC=1 跳过 deploy/lib/sync.sh，直接 sudo ./deploy/factory-deploy.sh --product $p ..."
 	else
@@ -725,16 +750,16 @@ run_guide() {
 	fi
 	echo "  - STRATEGY: $g_strategy（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
 	if [ "$g_load_charts_supported" = "1" ]; then
-		echo "  - LOAD_CHARTS: ${g_load_charts:-（空，使用库默认 ${g_load_charts_default:-无}）}（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）"
+		echo "  - LOAD_CHARTS: ${g_load_charts:-（空，使用库默认 ${g_load_charts_default:-无}）}（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane/lorrycrane）"
 	else
-		echo "  - LOAD_CHARTS: 不适用（仅 truckcrane）"
+		echo "  - LOAD_CHARTS: 不适用（仅 truckcrane/lorrycrane）"
 	fi
 	echo "  - SKIP_FLASH=1: $g_skip_flash（默认 N/0=烧录固件；1=跳过烧录）"
 	echo "  - SKIP_VERIFY=1: $g_skip_verify（默认 N/0=校验制品 sha256；1=跳过校验）"
 	echo "  - DRY_RUN=1: $g_dry_run（默认 N/0=真实执行；1=只打印计划不改设备）"
 	echo "现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空"
-	if [ "$p" = "truckcrane" ]; then
-		echo "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: ${g_load_charts:-库默认 ${g_load_charts_default:-无}}）；旧工况/载荷表会被擦除并替换为所选库表"
+	if [ "$p" = "truckcrane" ] || [ "$p" = "lorrycrane" ]; then
+		echo "  $p 载荷表按 LOAD_CHARTS 选择（当前: ${g_load_charts:-库默认 ${g_load_charts_default:-无}}）；旧工况/载荷表会被擦除并替换为所选库表"
 	fi
 	echo " 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）"
 	echo "可选项（仅该产品支持的）:"
@@ -744,7 +769,7 @@ run_guide() {
 	fi
 	echo "  - STRATEGY=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
 	if [ "$g_load_charts_supported" = "1" ]; then
-		echo "  - LOAD_CHARTS=<k1,k2>（仅 truckcrane；可用: ${g_load_charts_keys:-无}；库默认: ${g_load_charts_default:-无}）"
+		echo "  - LOAD_CHARTS=<k1,k2>（仅 truckcrane/lorrycrane；可用: ${g_load_charts_keys:-无}；库默认: ${g_load_charts_default:-无}）"
 	fi
 	echo "  - SKIP_FLASH=1 / SKIP_VERIFY=1 / DRY_RUN=1"
 	echo "  - SKIP_SYNC=1（跳过 deploy/lib/sync.sh 制品同步）"
@@ -753,9 +778,9 @@ run_guide() {
 	echo "注意事项:"
 	echo "  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认"
 	echo "  - 保护说明: --yes/YES=1 仅用于确认，不绕过任何校验与保护"
-	echo "  - 保护说明: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）"
+	echo "  - 保护说明: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane/lorrycrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）"
 	echo "  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（BOOT 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）"
-	echo "  - 保护说明: truckcrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane 生效；selected_key=第一项，缺省取库默认）"
+	echo "  - 保护说明: truckcrane/lorrycrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane/lorrycrane 生效；selected_key=第一项，缺省取库默认）"
 	if [ "$g_multi_device" = "1" ]; then
 		echo "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（已选择 SERIAL=$g_serial）"
 	elif [ -n "$g_serial" ]; then
@@ -832,8 +857,8 @@ if [ -n "$PRODUCT" ]; then
 	[ -n "${ARCH[$PRODUCT]:-}" ] || die "非法产品 '$PRODUCT';可用: $ALL_PRODUCTS"
 fi
 if [ "$LIST_LOAD_CHARTS" = "1" ] || [ "$LOAD_CHARTS_SET" = "1" ]; then
-	if [ -n "$PRODUCT" ] && [ "$PRODUCT" != "truckcrane" ]; then
-		die "--load-charts / --list-load-charts 仅支持 truckcrane（当前 --product $PRODUCT）" 1
+	if [ -n "$PRODUCT" ] && [ "$PRODUCT" != "truckcrane" ] && [ "$PRODUCT" != "lorrycrane" ]; then
+		die "--load-charts / --list-load-charts 仅支持 truckcrane / lorrycrane（当前 --product $PRODUCT）" 1
 	fi
 fi
 if [ "$LIST_LOAD_CHARTS" = "1" ]; then
@@ -1017,18 +1042,20 @@ echo " 设备目录: $DEVICE_DIR"
 [ "$DRY_RUN" = "1" ] && echo " *** DRY-RUN 模式，不改动任何东西 ***"
 echo "=================================================================="
 
-# ---- 载荷表工况选择与生成 (仅 truckcrane; 在任何设备写操作之前) ----
+# ---- 载荷表工况选择与生成 (仅 truckcrane/lorrycrane; 在任何设备写操作之前) ----
 LOAD_CHARTS_TMP=""
 LOAD_CHARTS_KEYS=()
 LOAD_CHARTS_SELECTED_KEY=""
+LOAD_CHARTS_PREFIX=""
 cleanup_load_charts_tmp() {
 	if [ -n "$LOAD_CHARTS_TMP" ] && [ -d "$LOAD_CHARTS_TMP" ]; then
 		rm -rf -- "$LOAD_CHARTS_TMP"
 	fi
 }
 trap cleanup_load_charts_tmp EXIT
-if [ "$PRODUCT" = "truckcrane" ]; then
-	command -v python3 >/dev/null 2>&1 || die "需要 python3 (解析/生成 truckcrane 载荷表库)" 1
+if [ "$PRODUCT" = "truckcrane" ] || [ "$PRODUCT" = "lorrycrane" ]; then
+	LOAD_CHARTS_PREFIX="$(load_charts_prefix "$PRODUCT")"
+	command -v python3 >/dev/null 2>&1 || die "需要 python3 (解析/生成 $PRODUCT 载荷表库)" 1
 	lc_out=""
 	if [ "$LOAD_CHARTS_SET" = "1" ]; then
 		lc_out="$(load_charts_py resolve "$LOAD_CHARTS_LIB" raw "$LOAD_CHARTS_RAW")" || exit 1
@@ -1058,12 +1085,12 @@ if [ "$PRODUCT" = "truckcrane" ]; then
 	done <<<"$lc_out"
 	[ "${#LOAD_CHARTS_KEYS[@]}" -gt 0 ] || die "载荷表选择为空" 1
 	LOAD_CHARTS_SELECTED_KEY="${LOAD_CHARTS_KEYS[0]}"
-	LOAD_CHARTS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/truckcrane-load-charts.XXXXXX")" || die "无法创建载荷表临时目录" 1
-	load_charts_py generate "$LOAD_CHARTS_LIB" "$LOAD_CHARTS_TMP" "${LOAD_CHARTS_KEYS[@]}" || die "生成载荷表 TOML 失败" 1
+	LOAD_CHARTS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/${PRODUCT}-load-charts.XXXXXX")" || die "无法创建载荷表临时目录" 1
+	load_charts_py generate "$LOAD_CHARTS_LIB" "$LOAD_CHARTS_TMP" "$PRODUCT" "${LOAD_CHARTS_KEYS[@]}" || die "生成载荷表 TOML 失败" 1
 	echo "载荷表工况: ${LOAD_CHARTS_KEYS[*]}"
 	echo "selected_key = \"$LOAD_CHARTS_SELECTED_KEY\""
-	echo "生成文件: $LOAD_CHARTS_TMP/truck_crane_load_charts.toml"
-	echo "生成文件: $LOAD_CHARTS_TMP/truck_crane_working_condition.toml"
+	echo "生成文件: $LOAD_CHARTS_TMP/${LOAD_CHARTS_PREFIX}_load_charts.toml"
+	echo "生成文件: $LOAD_CHARTS_TMP/${LOAD_CHARTS_PREFIX}_working_condition.toml"
 fi
 
 # ---- 1 校验制品 ----
@@ -1302,28 +1329,28 @@ else
 	warn "未指定 --custom <客户代号>，保持出厂默认 (公司=见 config/shared/system/company.toml, APN=mobile)"
 fi
 
-# ---- 6b 推载荷表 (truckcrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
-if [ "$PRODUCT" = "truckcrane" ]; then
-	step "[6/7] 推载荷表 (truckcrane 所选工况 → 设备配置)"
-	lc_charts_local="$LOAD_CHARTS_TMP/truck_crane_load_charts.toml"
-	lc_wc_local="$LOAD_CHARTS_TMP/truck_crane_working_condition.toml"
-	lc_charts_remote="$DEVICE_DIR/config/truckcrane/calibration/truck_crane_load_charts.toml"
-	lc_wc_remote="$DEVICE_DIR/config/truckcrane/truck_crane_working_condition.toml"
+# ---- 6b 推载荷表 (truckcrane/lorrycrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
+if [ "$PRODUCT" = "truckcrane" ] || [ "$PRODUCT" = "lorrycrane" ]; then
+	step "[6/7] 推载荷表 ($PRODUCT 所选工况 → 设备配置)"
+	lc_charts_local="$LOAD_CHARTS_TMP/${LOAD_CHARTS_PREFIX}_load_charts.toml"
+	lc_wc_local="$LOAD_CHARTS_TMP/${LOAD_CHARTS_PREFIX}_working_condition.toml"
+	lc_charts_remote="$DEVICE_DIR/config/$PRODUCT/calibration/${LOAD_CHARTS_PREFIX}_load_charts.toml"
+	lc_wc_remote="$DEVICE_DIR/config/$PRODUCT/${LOAD_CHARTS_PREFIX}_working_condition.toml"
 	echo "  所选工况: ${LOAD_CHARTS_KEYS[*]}"
 	echo "  selected_key = \"$LOAD_CHARTS_SELECTED_KEY\""
 	echo "  生成文件: $lc_charts_local"
 	echo "  生成文件: $lc_wc_local"
 	echo "  推送计划:"
-	echo "    adb shell mkdir -p $DEVICE_DIR/config/truckcrane/calibration"
+	echo "    adb shell mkdir -p $DEVICE_DIR/config/$PRODUCT/calibration"
 	echo "    adb shell rm -f $lc_charts_remote"
 	echo "    adb push $lc_charts_local $lc_charts_remote"
-	echo "    adb shell mkdir -p $DEVICE_DIR/config/truckcrane"
+	echo "    adb shell mkdir -p $DEVICE_DIR/config/$PRODUCT"
 	echo "    adb shell rm -f $lc_wc_remote"
 	echo "    adb push $lc_wc_local $lc_wc_remote"
-	run_sh "mkdir -p $DEVICE_DIR/config/truckcrane/calibration"
+	run_sh "mkdir -p $DEVICE_DIR/config/$PRODUCT/calibration"
 	run_sh "rm -f $lc_charts_remote"
 	run adb push "$lc_charts_local" "$lc_charts_remote"
-	run_sh "mkdir -p $DEVICE_DIR/config/truckcrane"
+	run_sh "mkdir -p $DEVICE_DIR/config/$PRODUCT"
 	run_sh "rm -f $lc_wc_remote"
 	run adb push "$lc_wc_local" "$lc_wc_remote"
 	ok "载荷表与工况选择已推送 (selected_key = $LOAD_CHARTS_SELECTED_KEY)"

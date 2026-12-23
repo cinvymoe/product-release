@@ -36,7 +36,7 @@
       - 非交互/无参仍报错；显式带参数但缺 -Product 仍报错
 
 .PARAMETER Product
-    folding | loader | grabber | truckcrane | reachstacker | tripulley | excavator
+    folding | loader | grabber | truckcrane | reachstacker | tripulley | excavator | lorrycrane
 
 .PARAMETER Custom
     custom/ 下的客户代号目录名（可选）
@@ -61,14 +61,14 @@
     列出板型的 boot 变体清单（不烧录，可只带 -Product 或单独使用）
 
 .PARAMETER LoadCharts
-    仅 truckcrane: 要生成的载荷表工况代号（逗号分隔，如
+    仅 truckcrane / lorrycrane: 要生成的载荷表工况代号（逗号分隔，如
     urv505wk-cnf-standard,sany-spc100-front）。显式传入时校验空/未知/重复/路径穿越并报错；
-    生成 truck_crane_load_charts.toml（[[tables]] 按 key 字典序）与
-    truck_crane_working_condition.toml（selected_key = 传入顺序第一项）。
+    生成 <prefix>_load_charts.toml（[[tables]] 按 key 字典序）与
+    <prefix>_working_condition.toml（selected_key = 传入顺序第一项）；prefix 按产品为 truck_crane / lorry_crane。
     不传时交互终端且未 -Yes 弹编号菜单（回车=清单 default），非交互或 -Yes 取 default。
 
 .PARAMETER ListLoadCharts
-    仅 truckcrane: 只读列出载荷表库可选工况（不要求设备/制品/adb），退出 0
+    仅 truckcrane / lorrycrane: 只读列出载荷表库可选工况（不要求设备/制品/adb），退出 0
 
 .PARAMETER FlashWaitSec
     自动等待板子进入 maskrom/loader 的超时（秒，默认 180）
@@ -101,6 +101,9 @@
 .EXAMPLE
     .\deploy\factory-deploy.ps1 -Product truckcrane -LoadCharts urv505wk-cnf-standard,sany-spc100-front -DryRun -Yes
 
+.EXAMPLE
+    .\deploy\factory-deploy.ps1 -Product lorrycrane -LoadCharts urv505wk-cnf-standard -DryRun -Yes
+
 .NOTES
     需要：管理员 PowerShell。adb 与 upgrade_tool 都优先用 tools\windows 下的随包工具，
     缺失时自动解压 platform-tools.zip / upgrade_tool_v2.46.zip；adb 才回退系统 PATH。
@@ -108,7 +111,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
-    [ValidateSet('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator')]
+    [ValidateSet('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane')]
     [string]$Product,
 
     [string]$Custom = '',
@@ -139,7 +142,7 @@ $Artifacts  = Join-Path $RepoRoot 'artifacts'
 $DeviceDir  = '/data/local/tmp/qt-rust-demo'
 
 if ($List) {
-    'folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator' | ForEach-Object { $_ }
+    'folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane' | ForEach-Object { $_ }
     exit 0
 }
 
@@ -152,7 +155,7 @@ if ($PSBoundParameters.Count -eq 0) {
     }
 }
 
-if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts -and -not $noArgInteractive) { throw "必须指定 -Product <folding|loader|grabber|truckcrane|reachstacker|tripulley|excavator>" }
+if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts -and -not $noArgInteractive) { throw "必须指定 -Product <folding|loader|grabber|truckcrane|reachstacker|tripulley|excavator|lorrycrane>" }
 
 # ---- 产品表 ----
 $Products = @{
@@ -163,13 +166,15 @@ $Products = @{
     reachstacker = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-reachstacker' }
     tripulley    = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-tripulley' }
     excavator    = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-excavator' }
+    lorrycrane   = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-lorrycrane' }
 }
 
 $loadChartsExplicit = $PSBoundParameters.ContainsKey('LoadCharts')
-if (($loadChartsExplicit -or $ListLoadCharts) -and $Product -and $Product -ne 'truckcrane') {
-    throw "-LoadCharts / -ListLoadCharts 仅支持 truckcrane（当前 -Product $Product）"
+if (($loadChartsExplicit -or $ListLoadCharts) -and $Product -and $Product -ne 'truckcrane' -and $Product -ne 'lorrycrane') {
+    throw "-LoadCharts / -ListLoadCharts 仅支持 truckcrane / lorrycrane（当前 -Product $Product）"
 }
-$script:LoadChartsDir = Join-Path $RepoRoot 'products\truckcrane-arm32\load-charts'
+$loadChartsProduct = if ($Product) { $Product } else { 'truckcrane' }
+$script:LoadChartsDir = Join-Path $RepoRoot "products\$loadChartsProduct-arm32\load-charts"
 # ---- boot 变体清单解析（与主仓 firmware/<board>/boot-variants.toml 同 schema）----
 function Get-TomlTopValue {
     param([string]$Path, [string]$Key)
@@ -528,11 +533,18 @@ function ConvertTo-LoadChartTomlString {
 }
 
 function New-LoadChartTomlFiles {
-    param($Lib, [string[]]$Keys, [string]$OutDir)
+    param($Lib, [string[]]$Keys, [string]$OutDir, [string]$Product)
     foreach ($k in $Keys) {
         if (-not $Lib.Charts.ContainsKey($k)) { throw "内部错误: 未知载荷表代号 '$k'" }
     }
     if ($Keys.Count -eq 0) { throw '内部错误: 载荷表选择为空' }
+    $prodSpec = @{
+        truckcrane = @{ Prefix = 'truck_crane'; Label = '油压汽车吊' }
+        lorrycrane = @{ Prefix = 'lorry_crane'; Label = '随车吊' }
+    }
+    if (-not $prodSpec.ContainsKey($Product)) { throw "内部错误: 未知产品 '$Product'" }
+    $prefix = $prodSpec[$Product].Prefix
+    $craneLabel = $prodSpec[$Product].Label
     $selectedKey = $Keys[0]
     $sortedKeys = @()
     foreach ($k in $Keys) { $sortedKeys += $k }
@@ -546,10 +558,10 @@ function New-LoadChartTomlFiles {
         }
     }
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add('# 油压汽车吊载荷表 (臂长 × 幅度 → 额定载荷)')
+    $lines.Add("# $craneLabel载荷表 (臂长 × 幅度 → 额定载荷)")
     $lines.Add('#')
-    $lines.Add('# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products/truckcrane-arm32/load-charts/)。')
-    $lines.Add("# 所选工况(用户顺序): $($Keys -join ','); selected_key = $(ConvertTo-LoadChartTomlString -Text $selectedKey) (见 truck_crane_working_condition.toml)。")
+    $lines.Add("# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products\$Product-arm32\load-charts/)。")
+    $lines.Add("# 所选工况(用户顺序): $($Keys -join ','); selected_key = $(ConvertTo-LoadChartTomlString -Text $selectedKey) (见 ${prefix}_working_condition.toml)。")
     $lines.Add('# 数值来源: 载荷表库 CSV (unit = t, 原表数值原样换算, 保留精确幅度; 各表 hook_note 见载荷表库清单)。')
     $hookWarning = $false
     foreach ($k in $Keys) {
@@ -584,12 +596,12 @@ function New-LoadChartTomlFiles {
         [void](New-Item -ItemType Directory -Path $OutDir -Force)
     }
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    $chartsPath = Join-Path $OutDir 'truck_crane_load_charts.toml'
-    $wcPath = Join-Path $OutDir 'truck_crane_working_condition.toml'
+    $chartsPath = Join-Path $OutDir "${prefix}_load_charts.toml"
+    $wcPath = Join-Path $OutDir "${prefix}_working_condition.toml"
     [IO.File]::WriteAllText($chartsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
     $wcLines = @(
         '# 选中载荷表配置 (设备自治: push/升级不覆盖)',
-        '# selected_key = 当前选中的载荷表 key, 须存在于 truck_crane_load_charts.toml',
+        "# selected_key = 当前选中的载荷表 key, 须存在于 ${prefix}_load_charts.toml",
         '# 支持任意表 key; 旧版 condition = full/half/none 读取时自动迁移为对应表 key',
         '# 键缺失/取值非法/指向已删除表 → 启动回退第一张有效表并原子写回',
         ('selected_key = ' + (ConvertTo-LoadChartTomlString -Text $selectedKey))
@@ -652,8 +664,8 @@ function Ask-GuideYesNo {
 
 function Show-InteractiveGuide {
     Write-Host '==================== 发布仓部署引导 (factory-deploy) ===================='
-    Write-Host '请选择产品（输入编号 1-7 或产品名；输入 q 取消）:'
-    $guideProducts = @('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator')
+    Write-Host '请选择产品（输入编号 1-8 或产品名；输入 q 取消）:'
+    $guideProducts = @('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane')
     for ($gi = 0; $gi -lt $guideProducts.Count; $gi++) {
         $gp = $guideProducts[$gi]
         $gpInfo = $Products[$gp]
@@ -661,13 +673,13 @@ function Show-InteractiveGuide {
     }
     $gProduct = ''
     while (-not $gProduct) {
-        $choice = Read-GuideLine -Prompt '请选择产品 [1-7 或产品名]: '
+        $choice = Read-GuideLine -Prompt '请选择产品 [1-8 或产品名]: '
         if ($choice -match '^[0-9]+$') {
             $n = [int]$choice
             if ($n -ge 1 -and $n -le $guideProducts.Count) { $gProduct = $guideProducts[$n - 1]; break }
         }
         if ($guideProducts -contains $choice) { $gProduct = $choice; break }
-        Write-Host ("无效选择，请重新输入编号 1-7 或产品名（{0}）。" -f ($guideProducts -join ' '))
+        Write-Host ("无效选择，请重新输入编号 1-8 或产品名（{0}）。" -f ($guideProducts -join ' '))
     }
     $gInfo = $Products[$gProduct]
     $gArch = $gInfo.Arch
@@ -712,9 +724,10 @@ function Show-InteractiveGuide {
     $gLoadChartsSupported = $false
     $gLoadChartsDefault = ''
     $gLoadChartsKeys = ''
-    if ($gProduct -eq 'truckcrane') {
+    if ($gProduct -eq 'truckcrane' -or $gProduct -eq 'lorrycrane') {
         $gLoadChartsSupported = $true
-        $lcFile = Join-Path $script:LoadChartsDir 'load-charts.toml'
+        $lcDir = Join-Path $RepoRoot "products\$gProduct-arm32\load-charts"
+        $lcFile = Join-Path $lcDir 'load-charts.toml'
         if (Test-Path -Path $lcFile) {
             $lcLines = @(Get-Content -Path $lcFile)
             $lcKeys = @()
@@ -732,7 +745,7 @@ function Show-InteractiveGuide {
             }
         }
         Write-Host '可用载荷表工况 (等价 -ListLoadCharts):'
-        Show-TruckcraneLoadCharts -LibDir $script:LoadChartsDir
+        Show-TruckcraneLoadCharts -LibDir $lcDir
         $lcKeysLabel = if ($gLoadChartsKeys) { $gLoadChartsKeys } else { '无' }
         $lcDefaultLabel = if ($gLoadChartsDefault) { $gLoadChartsDefault } else { '无' }
         $gLoadCharts = Read-GuideLine -Prompt ("LOAD_CHARTS（可选，逗号分隔代号；可用: {0}；库默认: {1}；空=库默认）: " -f $lcKeysLabel, $lcDefaultLabel)
@@ -818,7 +831,7 @@ function Show-InteractiveGuide {
     Write-Host '==================== 本次计划 + 注意事项 ===================='
     Write-Host "产品: $gProduct"
     Write-Host "架构/板型/crate: $gArch / $gBoard / $gCrate"
-    Write-Host '部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane) → 装自启 + 冷启动验收'
+    Write-Host '部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane/lorrycrane) → 装自启 + 冷启动验收'
     Write-Host '执行流程: 普通部署会先做制品校验（-AutoSync 可自动同步）；确认后按原流程执行 factory-deploy.ps1'
     Write-Host "等价命令 (PowerShell): $psEquiv"
     Write-Host "等价命令 (make): $makeEquiv"
@@ -838,9 +851,9 @@ function Show-InteractiveGuide {
     }
     Write-Host "  - FlashStrategy: $gStrategy（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
     if ($gLoadChartsSupported) {
-        if ($gLoadCharts) { Write-Host "  - LoadCharts: $gLoadCharts（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）" } else { Write-Host "  - LoadCharts: （空，使用库默认 $gLoadChartsDefault）（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）" }
+        if ($gLoadCharts) { Write-Host "  - LoadCharts: $gLoadCharts（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane/lorrycrane）" } else { Write-Host "  - LoadCharts: （空，使用库默认 $gLoadChartsDefault）（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane/lorrycrane）" }
     } else {
-        Write-Host '  - LoadCharts: 不适用（仅 truckcrane）'
+        Write-Host '  - LoadCharts: 不适用（仅 truckcrane/lorrycrane）'
     }
     $sfLabel = if ($gSkipFlash) { 1 } else { 0 }
     $svLabel = if ($gSkipVerify) { 1 } else { 0 }
@@ -849,25 +862,25 @@ function Show-InteractiveGuide {
     Write-Host "  - SkipVerify: $svLabel（默认 N/0=校验制品 sha256；1=跳过校验）"
     Write-Host "  - DryRun: $drLabel（默认 N/0=真实执行；1=只打印计划不改设备）"
     Write-Host '现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空'
-    if ($gProduct -eq 'truckcrane') {
+    if ($gProduct -eq 'truckcrane' -or $gProduct -eq 'lorrycrane') {
         $lcNow = if ($gLoadCharts) { $gLoadCharts } else { "库默认 $gLoadChartsDefault" }
-        Write-Host "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；旧工况/载荷表会被擦除并替换为所选库表"
+        Write-Host "  $gProduct 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；旧工况/载荷表会被擦除并替换为所选库表"
     }
     Write-Host ' 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）'
     Write-Host '可选项（仅该产品支持的）:'
     Write-Host '  - Custom=<代号>（可选，公司/APN/MQTT 覆盖，对应 custom/<代号>）'
     if ($gBootSupported) { Write-Host "  - Boot=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: $gBootAvailable；默认 $gBootDefault）" }
     Write-Host '  - FlashStrategy=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）'
-    if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（仅 truckcrane；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
+    if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（仅 truckcrane/lorrycrane；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
     Write-Host '  - SkipFlash / SkipVerify / DryRun（开关，默认关）'
     Write-Host '  - Yes（非交互确认，等价 --yes / YES=1）'
     Write-Host '  - SERIAL=<序列号>（多台设备时指定；作为 ANDROID_SERIAL 传给 adb）'
     Write-Host '注意事项:'
     Write-Host '  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认'
     Write-Host '  - 保护说明: -Yes / YES=1 仅用于确认，不绕过任何校验与保护'
-    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
+    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane/lorrycrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
     Write-Host '  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（Boot 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）'
-    Write-Host '  - 保护说明: truckcrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane 生效；selected_key=第一项，缺省取库默认）'
+    Write-Host '  - 保护说明: truckcrane/lorrycrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane/lorrycrane 生效；selected_key=第一项，缺省取库默认）'
     if ($gMultiDevice) {
         Write-Host "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（已选择 SERIAL=$gSerial）"
     } elseif ($gSerial) {
@@ -924,6 +937,7 @@ if ($noArgInteractive -and -not $Product) {
     if ($LoadCharts) { $loadChartsExplicit = $true }
 }
 
+$script:LoadChartsDir = Join-Path $RepoRoot "products\$Product-arm32\load-charts"
 $p = $Products[$Product]
 $arch  = $p.Arch
 $board = $p.Board
@@ -1317,15 +1331,15 @@ $LoadChartsKeys = @()
 $LoadChartsSelectedKey = ''
 try {
 
-# ---- 载荷表工况选择与生成 (仅 truckcrane; 在任何设备写操作之前) ----
-if ($Product -eq 'truckcrane') {
+# ---- 载荷表工况选择与生成 (仅 truckcrane/lorrycrane; 在任何设备写操作之前) ----
+if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
     $lcLib = Read-LoadChartManifest -LibDir $script:LoadChartsDir
     $LoadChartsKeys = @(Read-LoadChartSelection -Lib $lcLib -Raw $LoadCharts -Explicit:$loadChartsExplicit -Yes:$Yes)
     if ($LoadChartsKeys.Count -eq 0) { throw '载荷表选择为空' }
     $LoadChartsSelectedKey = $LoadChartsKeys[0]
-    $LoadChartsTmp = Join-Path ([IO.Path]::GetTempPath()) ('truckcrane-load-charts-' + [guid]::NewGuid().ToString('N'))
+    $LoadChartsTmp = Join-Path ([IO.Path]::GetTempPath()) ($Product + '-load-charts-' + [guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $LoadChartsTmp -Force)
-    $lcGenerated = New-LoadChartTomlFiles -Lib $lcLib -Keys $LoadChartsKeys -OutDir $LoadChartsTmp
+    $lcGenerated = New-LoadChartTomlFiles -Lib $lcLib -Keys $LoadChartsKeys -OutDir $LoadChartsTmp -Product $Product
     Write-Host "载荷表工况: $($LoadChartsKeys -join ' ')"
     Write-Host "selected_key = `"$LoadChartsSelectedKey`""
     Write-Host "生成文件: $($lcGenerated.ChartsPath)"
@@ -1623,28 +1637,29 @@ if ($Custom) {
     Write-Warn2 '未指定 -Custom，保持出厂默认 (公司=见 config/shared/system/company.toml, APN=mobile)'
 }
 
-# ---- 6b 推载荷表 (truckcrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
-if ($Product -eq 'truckcrane') {
-    Write-Step '[6/7] 推载荷表 (truckcrane 所选工况 → 设备配置)'
-    $lcChartsLocal = Join-Path $LoadChartsTmp 'truck_crane_load_charts.toml'
-    $lcWcLocal = Join-Path $LoadChartsTmp 'truck_crane_working_condition.toml'
-    $lcChartsRemote = "$DeviceDir/config/truckcrane/calibration/truck_crane_load_charts.toml"
-    $lcWcRemote = "$DeviceDir/config/truckcrane/truck_crane_working_condition.toml"
+# ---- 6b 推载荷表 (truckcrane/lorrycrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
+if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
+    $lcPrefix = if ($Product -eq 'lorrycrane') { 'lorry_crane' } else { 'truck_crane' }
+    Write-Step "[6/7] 推载荷表 ($Product 所选工况 → 设备配置)"
+    $lcChartsLocal = Join-Path $LoadChartsTmp "${lcPrefix}_load_charts.toml"
+    $lcWcLocal = Join-Path $LoadChartsTmp "${lcPrefix}_working_condition.toml"
+    $lcChartsRemote = "$DeviceDir/config/$Product/calibration/${lcPrefix}_load_charts.toml"
+    $lcWcRemote = "$DeviceDir/config/$Product/${lcPrefix}_working_condition.toml"
     Write-Host "  所选工况: $($LoadChartsKeys -join ' ')"
     Write-Host "  selected_key = `"$LoadChartsSelectedKey`""
     Write-Host "  生成文件: $lcChartsLocal"
     Write-Host "  生成文件: $lcWcLocal"
     Write-Host '  推送计划:'
-    Write-Host "    adb shell mkdir -p $DeviceDir/config/truckcrane/calibration"
+    Write-Host "    adb shell mkdir -p $DeviceDir/config/$Product/calibration"
     Write-Host "    adb shell rm -f $lcChartsRemote"
     Write-Host "    adb push $lcChartsLocal $lcChartsRemote"
-    Write-Host "    adb shell mkdir -p $DeviceDir/config/truckcrane"
+    Write-Host "    adb shell mkdir -p $DeviceDir/config/$Product"
     Write-Host "    adb shell rm -f $lcWcRemote"
     Write-Host "    adb push $lcWcLocal $lcWcRemote"
-    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/truckcrane/calibration")
+    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/$Product/calibration")
     Invoke-Adb @('shell', "rm -f $lcChartsRemote")
     Invoke-Adb @('push', $lcChartsLocal, $lcChartsRemote)
-    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/truckcrane")
+    Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/$Product")
     Invoke-Adb @('shell', "rm -f $lcWcRemote")
     Invoke-Adb @('push', $lcWcLocal, $lcWcRemote)
     Write-Ok "载荷表与工况选择已推送 (selected_key = $LoadChartsSelectedKey)"
