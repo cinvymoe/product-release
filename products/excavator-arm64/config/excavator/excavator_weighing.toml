@@ -1,0 +1,61 @@
+# 挖掘机高度称重窗配置 (excavator weighing)
+#
+# 称重规则 (owner 定稿): 高度窗口 [weighing_height_m − weighing_window_m,
+# weighing_height_m] 内只有往上抬 (高度不下降) 的样本入窗; 从窗口峰值回落
+# 超过 window_backlash_m (默认 5 cm) 这一窗作废、重新开始。
+# 上穿称重线 (高度从 < 线 到 >= 线) = 走完一次:
+#   - 窗口样本 >= min_samples (20) 且总体方差 <= variance_threshold
+#     (0.0025 t²) → 掐头去尾取平均作为本斗重量保持并覆盖上一次 (只显示,
+#     不计数、不写历史记录);
+#   - 样本不够 / 方差超限 → 这一斗不出数 (状态行区分)。
+# 起抬点已在称重线以上 → 不出数; 高度读不到 (geometry_valid=false) → 不出数,
+# 采到一半读不到则本次作废。动臂角窗 [theta_low_deg, theta_high_deg] 仅作
+# 模型有效范围门, 无斗杆静止门。
+# 回 0: 连续 debounce_samples (5, 来自传感器标定 [cycle]) 个样本同时满足
+#   ① 瞬时净重 <= max(end_weight_t 0.02 t, 本斗重量 × drop_ratio)
+#   ② 高度 < 称重线
+# 才回 0: 大字置 0, 此时斗数 +1、本车合计加上这一斗重量并写一条一斗历史记录。
+# 只满足一个条件不回 0。没卸料落回线下再抬: 新窗口用新值覆盖旧值, 不计数。
+#
+# 历史记录: 自 2026-10-27 起 excavator_weighing_records 定周期记录当下瞬时
+# 重量 (见 record_interval_ms), 与出数解耦。未标定 (weight_valid=false) 时
+# 重量列写 0.00。底座已停止喂入超载表 (C3), 额定载荷/载荷率记 NULL
+# (力矩超载已停用, ADR-045)。
+# 修改后重启生效
+
+# 主界面称重高度线 (m): 臂架图上的水平线可拖动 (0.00–12.00, 步进 0.05),
+# 默认 2.00; 拖动后点「保存」写回本文件, 重启沿用。称重窗口的上沿。
+weighing_height_m = 2.00
+
+# 高度称重窗宽度 (m): 窗口 = [称重线 − weighing_window_m, 称重线]。
+# 默认 0.50 (称重线下 50 厘米)。改后重启生效。
+weighing_window_m = 0.50
+
+# 窗内小回差 (m): 从窗口峰值回落超过此值即作废本窗重新开始; 默认 5 cm。
+window_backlash_m = 0.05
+
+# 模型有效主臂角下界 (度): 窗外样本跳过 (不入窗); 默认 10.0。
+theta_low_deg = 10.0
+
+# 模型有效主臂角上界 (度): 窗外样本跳过; 默认 75.0。
+theta_high_deg = 75.0
+
+# 最小有效样本数 (默认 20): 上穿称重线时窗口样本低于此值即不出数
+# (insufficient_samples)。
+min_samples = 20
+
+# 样本总体方差上限 (t², 默认 0.0025): 超过即不出数 (variance_exceeded)。
+variance_threshold = 0.0025
+
+# 期望窗口容量 (个): 缓冲 Vec 不设硬上限, 本值记录期望容量供配置核对
+# (默认 50, 对应 10ms 周期约 0.5 s 窗口)。
+buffer_size = 50
+
+# 历史记录落库周期 (毫秒): 每隔此间隔把当下瞬时重量写一条
+# excavator_weighing_records 记录 (默认 5000 = 每 5s 一条)。
+# 0 = 每个样本都记 (仅测试用, 生产勿设)。改后重启生效。
+record_interval_ms = 5000
+
+# 回 0 重量比例 (默认 0.70): 重量条件阈值 =
+# max(end_weight_t 0.02 t, 本斗重量 × drop_ratio)。
+drop_ratio = 0.70
