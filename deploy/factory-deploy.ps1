@@ -30,8 +30,13 @@
       - strategy=update 时走整包 `uf update.img`。
       - ARM64 仍为 `adb reboot loader` + 整包 `uf`。
 
+    交互引导：
+      - 不带任何参数且在交互终端运行时进入引导（选产品 → 补部署参数 → 目标设备/序列号 →
+        本次计划 + 注意事项 → 确认；破坏性额外确认 YES；取消/EOF 退出 0 不执行）
+      - 非交互/无参仍报错；显式带参数但缺 -Product 仍报错
+
 .PARAMETER Product
-    folding | loader | truckcrane | grabber | reachstacker
+    folding | loader | grabber | truckcrane | reachstacker | tripulley | excavator
 
 .PARAMETER Custom
     custom/ 下的客户代号目录名（可选）
@@ -103,7 +108,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
-    [ValidateSet('folding', 'loader', 'truckcrane', 'grabber', 'reachstacker')]
+    [ValidateSet('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator')]
     [string]$Product,
 
     [string]$Custom = '',
@@ -134,19 +139,30 @@ $Artifacts  = Join-Path $RepoRoot 'artifacts'
 $DeviceDir  = '/data/local/tmp/qt-rust-demo'
 
 if ($List) {
-    'folding', 'loader', 'truckcrane', 'grabber', 'reachstacker' | ForEach-Object { $_ }
+    'folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator' | ForEach-Object { $_ }
     exit 0
 }
 
-if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts) { throw "必须指定 -Product <folding|loader|truckcrane|grabber|reachstacker>" }
+$noArgInteractive = $false
+if ($PSBoundParameters.Count -eq 0) {
+    try {
+        $noArgInteractive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+    } catch {
+        $noArgInteractive = $false
+    }
+}
+
+if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts -and -not $noArgInteractive) { throw "必须指定 -Product <folding|loader|grabber|truckcrane|reachstacker|tripulley|excavator>" }
 
 # ---- 产品表 ----
 $Products = @{
     folding      = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-folding' }
     loader       = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-loader' }
-    truckcrane   = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-truckcrane' }
     grabber      = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-grabber' }
+    truckcrane   = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-truckcrane' }
     reachstacker = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-reachstacker' }
+    tripulley    = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-tripulley' }
+    excavator    = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-excavator' }
 }
 
 $loadChartsExplicit = $PSBoundParameters.ContainsKey('LoadCharts')
@@ -607,6 +623,305 @@ if ($ListBoot) {
         }
     }
     exit 0
+}
+
+# ---- 无参交互引导（PowerShell 5.1；只读检测/读配置；确认后赋给原部署流程参数，不复制部署逻辑）----
+function Read-GuideLine {
+    param([string]$Prompt)
+    [Console]::Write($Prompt)
+    $line = [Console]::ReadLine()
+    if ($null -eq $line) {
+        Write-Host ''
+        Write-Host '已取消，未执行任何操作'
+        exit 0
+    }
+    $line = $line.Trim()
+    if ($line -eq 'q' -or $line -eq 'Q') {
+        Write-Host ''
+        Write-Host '已取消，未执行任何操作'
+        exit 0
+    }
+    return $line
+}
+
+function Ask-GuideYesNo {
+    param([string]$Prompt)
+    $ans = Read-GuideLine -Prompt $Prompt
+    return ($ans -match '^(?i:y|yes)$')
+}
+
+function Show-InteractiveGuide {
+    Write-Host '==================== 发布仓部署引导 (factory-deploy) ===================='
+    Write-Host '请选择产品（输入编号 1-7 或产品名；输入 q 取消）:'
+    $guideProducts = @('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator')
+    for ($gi = 0; $gi -lt $guideProducts.Count; $gi++) {
+        $gp = $guideProducts[$gi]
+        $gpInfo = $Products[$gp]
+        Write-Host ("  {0}) {1,-12} ({2} / {3}, crate {4})" -f ($gi + 1), $gp, $gpInfo.Arch, $gpInfo.Board, $gpInfo.Crate)
+    }
+    $gProduct = ''
+    while (-not $gProduct) {
+        $choice = Read-GuideLine -Prompt '请选择产品 [1-7 或产品名]: '
+        if ($choice -match '^[0-9]+$') {
+            $n = [int]$choice
+            if ($n -ge 1 -and $n -le $guideProducts.Count) { $gProduct = $guideProducts[$n - 1]; break }
+        }
+        if ($guideProducts -contains $choice) { $gProduct = $choice; break }
+        Write-Host ("无效选择，请重新输入编号 1-7 或产品名（{0}）。" -f ($guideProducts -join ' '))
+    }
+    $gInfo = $Products[$gProduct]
+    $gArch = $gInfo.Arch
+    $gBoard = $gInfo.Board
+    $gCrate = $gInfo.Crate
+    Write-Host ''
+    Write-Host "产品: $gProduct ($gArch / $gBoard / $gCrate)"
+
+    Write-Host ''
+    Write-Host '---- 补部署参数（直接回车用默认；输入 q 取消）----'
+    $gCustom = Read-GuideLine -Prompt 'CUSTOM（可选，公司/APN/MQTT 覆盖代号，对应 custom/<代号>；空=不覆盖）: '
+
+    $gBoot = ''
+    $gBootSupported = $false
+    $gBootDefault = ''
+    $gBootAvailable = ''
+    $bootVf = Join-Path $RepoRoot "flash\$gBoard\boot-variants.toml"
+    if ($gArch -eq 'arm32' -and (Test-Path -Path $bootVf)) {
+        $gBootSupported = $true
+        $gBootDefault = Get-TomlTopValue -Path $bootVf -Key 'default'
+        $names = @(Get-BootVariantNames -Path $bootVf)
+        $gBootAvailable = $names -join ', '
+        Write-Host "可用 boot 变体 (板型 $gBoard，等价 -ListBoot):"
+        foreach ($vn in $names) {
+            $v = Get-BootVariant -Path $bootVf -Name $vn
+            $mark = if ($vn -eq $gBootDefault) { ' [default]' } else { '' }
+            Write-Host "  $vn  $($v['file'])$mark  $($v['description'])"
+        }
+        $bootDefaultLabel = if ($gBootDefault) { $gBootDefault } else { '无' }
+        $gBoot = Read-GuideLine -Prompt ("BOOT（可选，变体名或文件名；直接回车=清单 default {0}）: " -f $bootDefaultLabel)
+    }
+
+    $gStrategy = 'auto'
+    while ($true) {
+        $sIn = Read-GuideLine -Prompt 'STRATEGY [auto|partition|update，回车默认 auto（ARM32 默认 partition，ARM64 默认 update）]: '
+        if (-not $sIn) { $gStrategy = 'auto'; break }
+        if ($sIn -eq 'auto' -or $sIn -eq 'partition' -or $sIn -eq 'update') { $gStrategy = $sIn; break }
+        Write-Host "无效 STRATEGY='$sIn'，请输入 auto、partition 或 update（直接回车用默认 auto）。"
+    }
+
+    $gLoadCharts = ''
+    $gLoadChartsSupported = $false
+    $gLoadChartsDefault = ''
+    $gLoadChartsKeys = ''
+    if ($gProduct -eq 'truckcrane') {
+        $gLoadChartsSupported = $true
+        $lcFile = Join-Path $script:LoadChartsDir 'load-charts.toml'
+        if (Test-Path -Path $lcFile) {
+            $lcLines = @(Get-Content -Path $lcFile)
+            $lcKeys = @()
+            foreach ($ll in $lcLines) {
+                if ($ll -match '^\[charts\.([^\]]+)\]') { $lcKeys += $Matches[1] }
+            }
+            $gLoadChartsKeys = $lcKeys -join ','
+            foreach ($ll in $lcLines) {
+                if ($ll -match '^\s*default\s*=\s*\[') {
+                    $defParts = @()
+                    foreach ($m in [regex]::Matches($ll, '"([^"]+)"')) { $defParts += $m.Groups[1].Value }
+                    $gLoadChartsDefault = $defParts -join ','
+                    break
+                }
+            }
+        }
+        Write-Host '可用载荷表工况 (等价 -ListLoadCharts):'
+        Show-TruckcraneLoadCharts -LibDir $script:LoadChartsDir
+        $lcKeysLabel = if ($gLoadChartsKeys) { $gLoadChartsKeys } else { '无' }
+        $lcDefaultLabel = if ($gLoadChartsDefault) { $gLoadChartsDefault } else { '无' }
+        $gLoadCharts = Read-GuideLine -Prompt ("LOAD_CHARTS（可选，逗号分隔代号；可用: {0}；库默认: {1}；空=库默认）: " -f $lcKeysLabel, $lcDefaultLabel)
+    }
+
+    $gSkipFlash = Ask-GuideYesNo -Prompt 'SKIP_FLASH=1? [y/N]（跳过烧录固件；默认 N）: '
+    $gSkipVerify = Ask-GuideYesNo -Prompt 'SKIP_VERIFY=1? [y/N]（跳过制品校验；默认 N）: '
+    $gDryRun = Ask-GuideYesNo -Prompt 'DRY_RUN=1? [y/N]（只打印计划不改设备；默认 N）: '
+
+    Write-Host ''
+    $gSerial = ''
+    $gMultiDevice = $false
+    $gDeviceStatus = ''
+    $gDevices = @()
+    $adbOk = $false
+    $adbOut = @()
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
+        if ($adbCmd) {
+            $adbOut = @(& adb devices 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -eq 0) { $adbOk = $true }
+        }
+    } catch {
+        $adbOk = $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($adbOk) {
+        foreach ($dl in $adbOut) {
+            $dline = "$dl".Trim()
+            if (-not $dline) { continue }
+            if ($dline -like 'List of devices attached*') { continue }
+            if ($dline.StartsWith('*')) { continue }
+            $parts = @($dline -split '\s+')
+            if ($parts.Count -ge 2 -and $parts[1] -eq 'device' -and $parts[0]) { $gDevices += $parts[0] }
+        }
+    }
+    if ($gDevices.Count -eq 0) {
+        Write-Host '未检测到 adb 设备'
+        $gDeviceStatus = '未检测到 adb 设备'
+    } elseif ($gDevices.Count -eq 1) {
+        $gSerial = $gDevices[0]
+        Write-Host "检测到 1 台 adb 设备: $gSerial（自动采用 SERIAL=$gSerial）"
+        $gDeviceStatus = "SERIAL=$gSerial"
+    } else {
+        $gMultiDevice = $true
+        Write-Host '检测到多台 adb 设备，请选择目标设备（输入编号或序列号；多台设备必须用 SERIAL=<序列号> 指定）:'
+        for ($di = 0; $di -lt $gDevices.Count; $di++) {
+            Write-Host ("  {0}) {1}" -f ($di + 1), $gDevices[$di])
+        }
+        while (-not $gSerial) {
+            $dc = Read-GuideLine -Prompt '请选择目标设备（编号或序列号；输入 q 取消）: '
+            if ($dc -match '^[0-9]+$') {
+                $dn = [int]$dc
+                if ($dn -ge 1 -and $dn -le $gDevices.Count) { $gSerial = $gDevices[$dn - 1]; break }
+            }
+            if ($gDevices -contains $dc) { $gSerial = $dc; break }
+            Write-Host '无效选择，请重新输入编号或完整序列号（输入 q 取消）。'
+        }
+        $gDeviceStatus = "SERIAL=$gSerial"
+    }
+
+    $makeEquiv = "make deploy PRODUCT=$gProduct"
+    $scriptEquiv = if ($gSerial) { "sudo env ANDROID_SERIAL=$gSerial ./deploy/factory-deploy.sh --product $gProduct" } else { "sudo ./deploy/factory-deploy.sh --product $gProduct" }
+    $psEquiv = ".\deploy\factory-deploy.ps1 -Product $gProduct"
+    if ($gCustom) { $makeEquiv += " CUSTOM=$gCustom"; $scriptEquiv += " --custom $gCustom"; $psEquiv += " -Custom $gCustom" }
+    if ($gBootSupported -and $gBoot) { $makeEquiv += " BOOT=$gBoot"; $scriptEquiv += " --boot $gBoot"; $psEquiv += " -Boot $gBoot" }
+    $makeEquiv += " STRATEGY=$gStrategy"
+    $scriptEquiv += " --strategy $gStrategy"
+    $psEquiv += " -FlashStrategy $gStrategy"
+    if ($gLoadChartsSupported -and $gLoadCharts) { $makeEquiv += " LOAD_CHARTS=$gLoadCharts"; $scriptEquiv += " --load-charts $gLoadCharts"; $psEquiv += " -LoadCharts $gLoadCharts" }
+    if ($gSkipFlash) { $makeEquiv += " SKIP_FLASH=1"; $scriptEquiv += " --skip-flash"; $psEquiv += " -SkipFlash" }
+    if ($gSkipVerify) { $makeEquiv += " SKIP_VERIFY=1"; $scriptEquiv += " --skip-verify"; $psEquiv += " -SkipVerify" }
+    if ($gDryRun) { $makeEquiv += " DRY_RUN=1"; $scriptEquiv += " --dry-run"; $psEquiv += " -DryRun" }
+    if ($gSerial) { $makeEquiv += " SERIAL=$gSerial" }
+    $makeEquiv += " YES=1"
+    $scriptEquiv += " --yes"
+    $psEquiv += " -Yes"
+
+    Write-Host ''
+    Write-Host '==================== 本次计划 + 注意事项 ===================='
+    Write-Host "产品: $gProduct"
+    Write-Host "架构/板型/crate: $gArch / $gBoard / $gCrate"
+    Write-Host '部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane) → 装自启 + 冷启动验收'
+    Write-Host '执行流程: 普通部署会先做制品校验（-AutoSync 可自动同步）；确认后按原流程执行 factory-deploy.ps1'
+    Write-Host "等价命令 (PowerShell): $psEquiv"
+    Write-Host "等价命令 (make): $makeEquiv"
+    Write-Host "等价命令 (脚本): $scriptEquiv"
+    Write-Host "目标设备: $gDeviceStatus"
+    if ($gSerial) {
+        Write-Host "序列号 (SERIAL→ANDROID_SERIAL): $gSerial"
+    } else {
+        Write-Host '序列号 (SERIAL→ANDROID_SERIAL): 未指定（未检测到 adb 设备；确认执行时再连接 adb 设备）'
+    }
+    Write-Host '参数当前值与默认值:'
+    if ($gCustom) { Write-Host "  - Custom: $gCustom（默认: 空=不覆盖；指定时用 custom\$gCustom 覆盖公司/APN/MQTT）" } else { Write-Host '  - Custom: （空）（默认: 空=不覆盖；指定时用 custom/<代号> 覆盖公司/APN/MQTT）' }
+    if ($gBootSupported) {
+        if ($gBoot) { Write-Host "  - Boot: $gBoot（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" } else { Write-Host "  - Boot: （空，使用清单 default $gBootDefault）（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" }
+    } else {
+        Write-Host '  - Boot: 不适用（仅 ARM32 有 boot-variants 的产品支持）'
+    }
+    Write-Host "  - FlashStrategy: $gStrategy（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
+    if ($gLoadChartsSupported) {
+        if ($gLoadCharts) { Write-Host "  - LoadCharts: $gLoadCharts（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）" } else { Write-Host "  - LoadCharts: （空，使用库默认 $gLoadChartsDefault）（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane）" }
+    } else {
+        Write-Host '  - LoadCharts: 不适用（仅 truckcrane）'
+    }
+    $sfLabel = if ($gSkipFlash) { 1 } else { 0 }
+    $svLabel = if ($gSkipVerify) { 1 } else { 0 }
+    $drLabel = if ($gDryRun) { 1 } else { 0 }
+    Write-Host "  - SkipFlash: $sfLabel（默认 N/0=烧录固件；1=跳过烧录）"
+    Write-Host "  - SkipVerify: $svLabel（默认 N/0=校验制品 sha256；1=跳过校验）"
+    Write-Host "  - DryRun: $drLabel（默认 N/0=真实执行；1=只打印计划不改设备）"
+    Write-Host '现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空'
+    if ($gProduct -eq 'truckcrane') {
+        $lcNow = if ($gLoadCharts) { $gLoadCharts } else { "库默认 $gLoadChartsDefault" }
+        Write-Host "  truckcrane 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；旧工况/载荷表会被擦除并替换为所选库表"
+    }
+    Write-Host ' 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）'
+    Write-Host '可选项（仅该产品支持的）:'
+    Write-Host '  - Custom=<代号>（可选，公司/APN/MQTT 覆盖，对应 custom/<代号>）'
+    if ($gBootSupported) { Write-Host "  - Boot=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: $gBootAvailable；默认 $gBootDefault）" }
+    Write-Host '  - FlashStrategy=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）'
+    if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（仅 truckcrane；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
+    Write-Host '  - SkipFlash / SkipVerify / DryRun（开关，默认关）'
+    Write-Host '  - Yes（非交互确认，等价 --yes / YES=1）'
+    Write-Host '  - SERIAL=<序列号>（多台设备时指定；作为 ANDROID_SERIAL 传给 adb）'
+    Write-Host '注意事项:'
+    Write-Host '  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认'
+    Write-Host '  - 保护说明: -Yes / YES=1 仅用于确认，不绕过任何校验与保护'
+    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
+    Write-Host '  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（Boot 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）'
+    Write-Host '  - 保护说明: truckcrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane 生效；selected_key=第一项，缺省取库默认）'
+    if ($gMultiDevice) {
+        Write-Host "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（已选择 SERIAL=$gSerial）"
+    } elseif ($gSerial) {
+        Write-Host "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（当前单台自动采用 SERIAL=$gSerial）"
+    } else {
+        Write-Host '  - 多台设备必须用 SERIAL=<序列号> 指定目标设备'
+    }
+    if ($gDeviceStatus -eq '未检测到 adb 设备') {
+        Write-Host '  - 未检测到 adb 设备：计划仍可生成，实际执行时会连接 adb 设备（请先连接设备或检查 adb）'
+    }
+    if ($gDryRun) { Write-Host '  - DRY_RUN=1 预演：不改设备；仅打印 factory-deploy.ps1 -DryRun 计划' }
+    Write-Host '下一步:'
+    Write-Host "  - 设备会重启并冷启动验收（脚本等待 pidof $gCrate；失败会报错）"
+    Write-Host '  - 用 adb devices 确认设备在线；查看设备日志 /data/local/tmp/qt-rust-demo/startup.log'
+    Write-Host "  - 预演可执行: .\deploy\factory-deploy.ps1 -Product $gProduct -DryRun"
+    Write-Host "  - 再次部署可执行: .\deploy\factory-deploy.ps1 -Product $gProduct [参数]"
+    Write-Host '=============================================================='
+
+    $confirmAns = Read-GuideLine -Prompt '确认执行? [y/N]: '
+    if ($confirmAns -notmatch '^(?i:y|yes)$') {
+        Write-Host '已取消，未执行任何操作'
+        exit 0
+    }
+    $yesAns = Read-GuideLine -Prompt '破坏性操作二次确认，请输入 YES: '
+    if ($yesAns -notmatch '^(?i:yes)$') {
+        Write-Host '已取消，未执行任何操作'
+        exit 0
+    }
+    if ($gSerial) { $env:ANDROID_SERIAL = $gSerial }
+    return @{
+        Product       = $gProduct
+        Custom        = $gCustom
+        Boot          = $gBoot
+        FlashStrategy = $gStrategy
+        LoadCharts    = $gLoadCharts
+        SkipFlash     = [bool]$gSkipFlash
+        SkipVerify    = [bool]$gSkipVerify
+        DryRun        = [bool]$gDryRun
+        Yes           = $true
+    }
+}
+
+if ($noArgInteractive -and -not $Product) {
+    $guideResult = Show-InteractiveGuide
+    $Product       = $guideResult.Product
+    $Custom        = $guideResult.Custom
+    $Boot          = $guideResult.Boot
+    $FlashStrategy = $guideResult.FlashStrategy
+    $LoadCharts    = $guideResult.LoadCharts
+    $SkipFlash     = [bool]($guideResult.SkipFlash)
+    $SkipVerify    = [bool]($guideResult.SkipVerify)
+    $DryRun        = [bool]($guideResult.DryRun)
+    $Yes           = [bool]($guideResult.Yes)
+    if ($LoadCharts) { $loadChartsExplicit = $true }
 }
 
 $p = $Products[$Product]

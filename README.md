@@ -25,6 +25,34 @@ Windows (PowerShell, **管理员**):
 .\deploy\factory-deploy.ps1 -Product loader
 ```
 
+## 入口（Makefile / 引导）
+
+```bash
+make                                    # 交互终端: 进入部署引导 (选产品 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认)
+make deploy PRODUCT=<产品> [修饰符]      # 先 sync.sh 同步制品，再 sudo ./deploy/factory-deploy.sh --product <产品>
+make guide                              # 直接进入部署引导
+make help                               # 用法/产品/修饰符/保护说明 (非交互裸 make 同样打印帮助并退出 0)
+```
+
+- 7 个产品: `folding` `loader` `grabber` `truckcrane` `reachstacker` `tripulley` `excavator`
+- `make deploy` 透传修饰符: `CUSTOM`→`--custom`、`BOOT`→`--boot`、`STRATEGY`→`--strategy`、`LOAD_CHARTS`→`--load-charts`、`SKIP_FLASH=1`→`--skip-flash`、`SKIP_VERIFY=1`→`--skip-verify`、`DRY_RUN=1`→`--dry-run`、`YES=1`→`--yes`；`SERIAL=<序列号>` 作为 `ANDROID_SERIAL` 传给 adb；`SKIP_SYNC=1` 跳过 `deploy/lib/sync.sh`。缺 `PRODUCT` 或产品非法会报错并列出 7 个产品。不重写 `sync.sh` / `factory-deploy.sh` 的部署与保护逻辑。
+- `./deploy/factory-deploy.sh --guide` 或在交互终端不带参数直接运行 `./deploy/factory-deploy.sh` 进入同一引导（取消/EOF 退出 0，Ctrl+C 退出 130；破坏性部署额外确认输入 `YES`）；非交互无参仍报错并列出 7 个产品。
+- Windows: `.\deploy\factory-deploy.ps1` 不带任何参数且在交互终端运行时进入同样的引导（选 7 产品 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认）；非交互无参仍报错。
+
+## 产品与自启文件
+
+| 产品 | 架构 / 板型 | crate | 自启文件 (`deploy/device/`) |
+|---|---|---|---|
+| `folding` | arm32 / rk3506 | `qt-app-folding` | `pre_init-S10qt-app-folding` |
+| `loader` | arm32 / rk3506 | `qt-app-loader` | `pre_init-S10qt-app-loader` |
+| `truckcrane` | arm32 / rk3506 | `qt-app-truckcrane` | `pre_init-S10qt-app-truckcrane` |
+| `tripulley` | arm32 / rk3506 | `qt-app-tripulley` | `pre_init-S10qt-app-tripulley` |
+| `grabber` | arm64 / rk3568-s962 | `qt-app-grabber` | `kiosk-launch-grabber.sh` |
+| `reachstacker` | arm64 / rk3568-s962 | `qt-app-reachstacker` | `kiosk-launch-reachstacker.sh` |
+| `excavator` | arm64 / rk3568-s962 | `qt-app-excavator` | `kiosk-launch-excavator.sh` |
+
+ARM32 自启推送到 `/etc/init.d/pre_init/S10qt-app-<产品>`；ARM64 自启推送到 `$DEVICE_DIR/kiosk-launch.sh`。
+
 ## Boot 变体（开机画面）
 
 RK3506 的 boot 分区镜像有多个变体（不同开机画面），清单 `flash/rk3506/boot-variants.toml` 是唯一源头，`default` 决定不传参数时用哪个。当前三个变体：`boot_emmc`（`boot_emmc.img`，现役默认带屏）、`boot`（`boot.img`，厂家原版）与 `igarreta`（`boot_igarreta.img`，装载机黑底 IGARRETA 画面，主仓 `BOOT_IMG=igarreta`）。
@@ -95,6 +123,7 @@ make release-tag TAG=vX.Y.Z
 
 ```
 product-release/
+├── Makefile                      # make 入口 (裸 make 引导 / deploy / guide / help)
 ├── flash/                       ① 平台烧录文件（板型目录，镜像走 artifacts/）
 │   ├── rk3506/{manifest.toml,parameter.txt,md5sum.txt,boot-variants.toml}  arm32
 │   └── rk3568-s962/manifest.toml                            arm64
@@ -111,7 +140,7 @@ product-release/
 │   ├── factory-deploy.sh        # Linux
 │   ├── factory-deploy.ps1       # Windows
 │   ├── lib/sync.sh              # 制品通道同步
-│   └── device/                  # 设备侧 init 脚本模板
+│   └── device/                  # 设备侧 init 脚本模板 (7 产品自启映射见上)
 └── artifacts/                   制品通道（.gitignore 整目录，仅留 MANIFEST.sha256）
 ```
 
@@ -242,7 +271,7 @@ make release-automation ACTION=upload TAG=vX.Y.Z-<产品> CONFIG=<config.env> DR
 
 ```bash
 make release-stage PRODUCT=loader          # 单产品
-make release-stage ALL=1                   # 全部 5 产品
+make release-stage ALL=1                   # 全部 7 产品
 make release-stage PRODUCT=loader DRY_RUN=1
 ```
 
