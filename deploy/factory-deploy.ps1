@@ -558,7 +558,7 @@ function New-LoadChartTomlFiles {
         }
     }
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add("# $craneLabel载荷表 (臂长 × 幅度 → 额定载荷)")
+    $lines.Add("# ${craneLabel}载荷表 (臂长 × 幅度 → 额定载荷)")
     $lines.Add('#')
     $lines.Add("# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products\$Product-arm32\load-charts/)。")
     $lines.Add("# 所选工况(用户顺序): $($Keys -join ','); selected_key = $(ConvertTo-LoadChartTomlString -Text $selectedKey) (见 ${prefix}_working_condition.toml)。")
