@@ -1,0 +1,13 @@
+{
+  "product": "excavator",
+  "arch": "arm64",
+  "tag": "v1.0.8-excavator",
+  "version": "1.0.8",
+  "commit": "1d7acd76fed453e95082bdb7a3d2223be68cc9fb",
+  "created_at": "2026-12-23T23:54:08Z",
+  "package": "upgrade.tar.gz",
+  "sha256": "f0f47540abaf67913f561ee5d61d579f1fe00521093e36a07154377e7150b51c",
+  "size": 6208394,
+  "path": "artifacts/products/excavator-arm64/usb/excavator-v1.0.8-excavator/upgrade.tar.gz",
+  "tag_check": "origin"
+}
