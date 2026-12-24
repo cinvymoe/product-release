@@ -8,7 +8,7 @@ id       = "rk3506"
 soc      = "rk3506"
 arch     = "arm32"
 model    = "Vanxoak RK3506B/J IOT V1 Board"
-products = ["folding", "loader", "truckcrane"]
+products = ["folding", "loader", "truckcrane", "lorrycrane"]
 
 [image]
 # 整包镜像 (仅 strategy=update 时使用; 分区模式不需要)
