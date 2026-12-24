@@ -5,8 +5,9 @@ host = "121.43.99.198"
 # MQTT 总开关 (仅 OTA 升级用途; false 时系统参数页 MQTT 卡与顶栏联网图标均隐藏)
 # 唯一连接门: ICCID/网络状态不参与该开关判定。
 enabled = false
-# Client ID (设备标识): 留空 = 出厂默认硬件 ID (FOLDING-XXXXXX; SoC 序列号优先、
-# 网卡 MAC 兜底, 两者皆无才由 mqtt_meta 持久化回退)。序列号来自 efuse, 跨重刷/删库不变。
+# Client ID (设备标识): 留空 = 出厂默认硬件 ID (FOLDING-<16 位 HEX>; 芯片序列号优先,
+# 整串十六进制大写或 SHA-256 前 16 位; 无序列号用整 12 位网卡 MAC; 两者皆无才由 mqtt_meta
+# 持久化回退)。芯片序列号来自 efuse, 跨重刷/删库不变。
 # 设置页可编辑, 「恢复默认」回填硬件 ID 并保存; 空白与历史占位值均按未配置处理。
 client_id = ""
 # 用户名

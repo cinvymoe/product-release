@@ -1,8 +1,8 @@
 {
   "product": "qt-app-folding",
   "arch": "arm32",
-  "version": "1.0.6",
-  "timestamp": "2026-11-25T08:14:03.157557+00:00",
+  "version": "1.0.8",
+  "timestamp": "2026-12-24T00:19:16.869379+00:00",
   "runtime_root": "artifacts/products/folding-arm32/runtime",
   "files": [
     {
@@ -2715,7 +2715,7 @@
     },
     {
       "path": "qt-app-folding",
-      "sha256": "c2c3cb65bab2c5aaf2a7b2233ac694357227226435eae2584507beeca79e8a22"
+      "sha256": "c862b119e07c0d9e477e1982e2bd2ea6cbd0b74ca8ba5c297154beef8429d616"
     }
   ]
 }
