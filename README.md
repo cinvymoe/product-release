@@ -86,6 +86,7 @@ make release-tag TAG=vX.Y.Z
 ```
 
 出包后发布仓的 `products/<product>-<arch>/usb/<product>-<arch>-vX.Y.Z/` 保存该版本 U 盘包。现场升级时把包拷到 U 盘根目录并命名为 `upgrade.tar.gz`（不是放在子目录里）。
+同晚多个 tag 时，后一个 tag 的出包等前一个换入正式区后再做，由脚本等待，不用人工重试。
 
 **按 tag 同步历史包**：
 
