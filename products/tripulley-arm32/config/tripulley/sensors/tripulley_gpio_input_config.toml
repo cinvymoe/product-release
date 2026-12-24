@@ -1,0 +1,20 @@
+# 三滑轮汽车吊 GPIO 防过卷开关输入配置 (两路独立, 不 OR 合成)
+# 实机接线同装载机/油压汽车吊: chip2 pin10/pin9, active_low=false;
+# 两路开关量分别落 hook_switch_main / hook_switch_aux 通道, 联锁在报警层按 OR 处理。
+[gpio_input]
+data_timeout_ms = 5000
+poll_timeout_ms = 20
+
+[gpio_input.pins.hook_switch_main]
+chip = "/dev/gpiochip2"
+pin = 10
+active_low = false
+edge = "both"
+debounce_ms = 5
+
+[gpio_input.pins.hook_switch_aux]
+chip = "/dev/gpiochip2"
+pin = 9
+active_low = false
+edge = "both"
+debounce_ms = 5

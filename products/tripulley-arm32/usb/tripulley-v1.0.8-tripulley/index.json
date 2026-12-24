@@ -1,0 +1,13 @@
+{
+  "product": "tripulley",
+  "arch": "arm32",
+  "tag": "v1.0.8-tripulley",
+  "version": "1.0.8",
+  "commit": "1d7acd76fed453e95082bdb7a3d2223be68cc9fb",
+  "created_at": "2026-12-24T01:01:01Z",
+  "package": "upgrade.tar.gz",
+  "sha256": "13ebc256b1d085f2af5464d0152f312dfb27806cb3e269f058ef4450e027803e",
+  "size": 4873467,
+  "path": "artifacts/products/tripulley-arm32/usb/tripulley-v1.0.8-tripulley/upgrade.tar.gz",
+  "tag_check": "origin"
+}

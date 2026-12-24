@@ -1,0 +1,19 @@
+# 三滑轮汽车吊 MQTT 遥测配置 (T9)
+#
+# [mqtt] 连接凭据: client_id 留空/纯空白/test_2 时运行时回落硬件 ID
+# `TRIPULLEY-<16 位 HEX>` (序列号整串大写或 SHA-256 前 16 位; 无序列号用整 12 位 MAC, ADR-028);
+# enabled=false 不连 broker,
+# 顶栏在线灯恒为离线色, 本地采集/称重/报警不受影响。
+# [telemetry] 实时遥测: 固定周期上报 process 快照 (无变化检测);
+# interval_ms 最小 100ms。
+
+[mqtt]
+enabled = true
+host = "121.43.99.198"
+client_id = ""
+username = "sz001"
+password = "b7$G2&rK9!sP4#vX6@z"
+
+[telemetry]
+enabled = true
+interval_ms = 10000

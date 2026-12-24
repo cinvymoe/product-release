@@ -1,0 +1,47 @@
+# 三滑轮汽车吊 (tripulley) 报警输出映射
+#
+# 派生规则 (alarm-core::output::derive_expected):
+#   1. 基底 = [safe_state] (无活跃报警时的输出态);
+#   2. 命中规则的 deactivate 置 false, activate 置 true; activate 优先 (安全侧单调叠加);
+#   3. 声音: 存在任一 warning 及以上活跃报警即要求发声。
+#
+# 本文件为出厂件 (Makefile TRIPULLEY_CONFIG_FILES 自动纳入推送白名单);
+# 缺失时进程内用 include_str! 内嵌的同名内容兜底自动生成, 损坏时回退空映射 (安全态)。
+# 通道名必须与 tripulley_gpio_output.toml 的通道键一致。
+
+[safe_state]
+relay1 = false          # 钩头报警输出 (联锁/超载报警控制)
+relay2 = false          # 报警输出 (预警联动)
+normal_light = true     # 正常指示灯
+warning_light = false   # 预警指示灯
+alarm_light = false     # 报警指示灯
+alarm_sound = false     # 蜂鸣器
+
+# 重量预警 (负载率 ≥ 90%): 预警灯 + 报警输出继电器 + 蜂鸣器
+[[mapping]]
+source = "load_overload"
+level = "warning"
+activate = ["warning_light", "relay2", "alarm_sound"]
+deactivate = ["normal_light"]
+
+# 重量超载 (负载率 ≥ 100%): 报警灯 + 钩头报警输出继电器 + 报警输出继电器 + 蜂鸣器
+[[mapping]]
+source = "load_overload"
+level = "danger"
+activate = ["alarm_light", "relay1", "relay2", "alarm_sound"]
+deactivate = ["normal_light"]
+
+# 传感器离线 (Critical): 报警灯 + 蜂鸣器
+[[mapping]]
+source = "sensor_fault"
+level = "critical"
+activate = ["alarm_light", "alarm_sound"]
+deactivate = ["normal_light"]
+
+# 防过卷联锁 (Critical, 主/副钩限位 OR): 钩头报警输出继电器 + 报警灯 + 蜂鸣器
+# 锁存保持期间持续输出, 不随切钩/断流释放 (见 status_runner 输出驱动)。
+[[mapping]]
+source = "hook_interlock"
+level = "critical"
+activate = ["relay1", "alarm_light", "alarm_sound"]
+deactivate = ["normal_light"]

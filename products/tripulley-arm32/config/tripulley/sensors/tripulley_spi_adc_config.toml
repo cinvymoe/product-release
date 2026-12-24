@@ -1,0 +1,16 @@
+# 三滑轮汽车吊 SPI ADC (AD7689 via Linux IIO) 配置 — 4 路模拟量通道
+# 与 folding/loader/truckcrane 的 SPI 配置分离部署, 勿合并; 防过卷开关走独立 GPIO 配置。
+[spi_adc]
+iio_device_path = "/sys/bus/iio/devices/iio:device0"
+# 物理接线 (ADR-032): ch4 主臂水平夹角 / ch5 臂长 / ch7 主钩张力 / ch6 副钩张力
+# ch0/ch1/ch2/ch3 备用未接
+channel_count = 8
+channel_interval_ms = 10
+data_timeout_ms = 250
+
+# 通道映射键名必须与 qt-app-tripulley acquisition_groups 注册表一致
+[spi_adc.channel_mapping]
+4 = "main_boom_angle"
+5 = "boom_length"
+7 = "tension_main"
+6 = "tension_aux"
