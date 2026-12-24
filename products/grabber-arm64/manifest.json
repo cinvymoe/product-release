@@ -1,8 +1,8 @@
 {
   "product": "qt-app-grabber",
   "arch": "arm64",
-  "version": "1.0.6",
-  "timestamp": "2026-11-25T08:14:41.728065+00:00",
+  "version": "1.0.8",
+  "timestamp": "2026-12-24T00:30:19.047465+00:00",
   "runtime_root": "artifacts/products/grabber-arm64/runtime",
   "files": [
     {
@@ -2871,7 +2871,7 @@
     },
     {
       "path": "qt-app-grabber",
-      "sha256": "048e0fb209a3456f04c9f1cff0567ec588b53d86ae093f91ca15b80ac7d9baf6"
+      "sha256": "ae64e84a7ba8850241c9b0d4234df3cffd1fd32abe33b8829e71531e3b8bfe66"
     }
   ]
 }
