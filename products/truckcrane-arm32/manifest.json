@@ -1,8 +1,8 @@
 {
   "product": "qt-app-truckcrane",
   "arch": "arm32",
-  "version": "1.0.6",
-  "timestamp": "2026-11-25T08:14:24.397646+00:00",
+  "version": "1.0.8",
+  "timestamp": "2026-12-24T03:14:57.392028+00:00",
   "runtime_root": "artifacts/products/truckcrane-arm32/runtime",
   "files": [
     {
@@ -2715,7 +2715,7 @@
     },
     {
       "path": "qt-app-truckcrane",
-      "sha256": "9332a25d262c7fd250ecb138469c3a2097d1f5d0f3893bcb562029cb84c14a34"
+      "sha256": "a87407682ae6b37f98d4b364542c73b5733f55114c1628c01c1d6f05dcd0ee00"
     }
   ]
 }

@@ -6,8 +6,8 @@
 host = "121.43.99.198"
 # MQTT 总开关 (OTA + 遥测; true 时系统参数页 MQTT 卡与顶栏联网图标可见)
 enabled = true
-# Client ID 可现场编辑; 留空或占位值由应用回落出厂硬件 ID (TRUCKCRANE-XXXXXX;
-# SoC 序列号优先、MAC 兜底, 跨重刷/删库不变)
+# Client ID 可现场编辑; 留空或占位值由应用回落出厂硬件 ID (TRUCKCRANE-<16 位 HEX>;
+# 芯片序列号优先 (整串十六进制大写或 SHA-256 前 16 位), 无序列号用整 12 位 MAC, 跨重刷/删库不变)
 client_id = ""
 # 用户名
 username = "sz001"

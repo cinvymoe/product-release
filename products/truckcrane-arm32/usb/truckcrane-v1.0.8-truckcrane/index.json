@@ -1,0 +1,13 @@
+{
+  "product": "truckcrane",
+  "arch": "arm32",
+  "tag": "v1.0.8-truckcrane",
+  "version": "1.0.8",
+  "commit": "1d7acd76fed453e95082bdb7a3d2223be68cc9fb",
+  "created_at": "2026-12-24T03:14:59Z",
+  "package": "upgrade.tar.gz",
+  "sha256": "55424c6a2832555f773b2cb3b28e2b95f80191319456a295d72a4f4aec52b545",
+  "size": 5291440,
+  "path": "artifacts/products/truckcrane-arm32/usb/truckcrane-v1.0.8-truckcrane/upgrade.tar.gz",
+  "tag_check": "origin"
+}

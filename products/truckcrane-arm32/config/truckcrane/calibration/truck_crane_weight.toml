@@ -1,13 +1,17 @@
-# 油压汽车吊重量标定组：固定空载组 + 最多 9 个重物静态组。
-# 空载组经单步扫掠拟合 M_empty = a_nm·cos(theta)；重物组拟合 W = a·W_calc + b。
-# 出厂空载/重物均未标定，a=1、b=0 仅是恒等占位，不得视为有效标定产物。
-# 重物组由标定页以 [[weight.groups]] 数组表写入：id / known_weight_t /
-# w_calc_t（待标定时省略）/ calibrated；空载组不可删除，重物组最多 9 组。
+# 油压汽车吊重量标定：出厂空组模板（当前 v2 多臂长格式）。
+# 空载组按臂长写 [[weight.empty_groups]]（M_empty = a_nm·cosθ + 摩擦曲线 M_fric(θ)）；
+# 重载组按臂长写 [[weight.loaded_groups]]（上行/下行两条 0.1° 越力曲线）。
+# 顶层 empty_groups / loaded_groups / skipped_boom_groups 三键必须存在（空数组合法）：
+# 缺任一键的文件会被判为旧格式，整份按未标定处理并提示重做。
+# [weight.empty] 与 [weight.groups] 是 legacy 字段，v2 数组非空时不参与运行时查询。
 [weight]
 correction_a = 1.0
 correction_b = 0.0
 loaded_calibrated = false
+skipped_boom_groups = []
 groups = []
+empty_groups = []
+loaded_groups = []
 
 [weight.empty]
 calibrated = false

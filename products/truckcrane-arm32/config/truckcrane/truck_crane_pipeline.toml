@@ -4,8 +4,10 @@
 # 修改后重启生效。
 
 [data_source]
-type = "hardware"          # "mock" | "hardware"
+type = "hardware"          # "mock" | "hardware" | "replay"; 出厂必须保持 "hardware"
 # spi_config = "sensors/truck_crane_spi_adc_config.toml"   # 可选覆盖, 相对 <exe_dir>/config/
+# replay_file = "replay/loaded-clean.csv"   # 仅 type = "replay": 原始 AD 行 CSV, 相对 <exe_dir>/config/truckcrane/
+# replay_loop = false                       # 仅 type = "replay": 读完是否从头循环, 缺省保持最后一行
 
 [collection]
 interval_ms = 50
