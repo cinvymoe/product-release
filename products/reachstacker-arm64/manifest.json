@@ -1,8 +1,8 @@
 {
   "product": "qt-app-reachstacker",
   "arch": "arm64",
-  "version": "1.0.6",
-  "timestamp": "2026-11-25T08:15:01.547183+00:00",
+  "version": "1.0.8",
+  "timestamp": "2026-12-24T00:48:12.033717+00:00",
   "runtime_root": "artifacts/products/reachstacker-arm64/runtime",
   "files": [
     {
@@ -2871,7 +2871,7 @@
     },
     {
       "path": "qt-app-reachstacker",
-      "sha256": "6c015c850e610ca912643d6d56b4ef8981d2c0e5f24a286587150df4b863c58b"
+      "sha256": "93b0c14adddb7dede754e78fa102a0c2975118ae3019cfb0162c5e49c8dac1ac"
     }
   ]
 }
