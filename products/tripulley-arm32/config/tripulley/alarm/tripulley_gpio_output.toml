@@ -1,0 +1,50 @@
+# 三滑轮汽车吊 (tripulley) GPIO 物理输出通道
+#
+# 6 路低电平有效 (active_low = true), 由 GpioOutputBackend (gpiod chardev) 驱动。
+# 出厂件: Makefile TRIPULLEY_CONFIG_FILES 自动纳入推送白名单。
+#
+# 缺失时进程内生成全部 enabled = false 的占位文件 (安全红线: 默认绝不点亮任何引脚);
+# 损坏时回退 Noop 输出 (只记录错误, 不碰硬件)。
+#
+# 通道键必须与 tripulley_output_mapping.toml 的 [safe_state] / activate / deactivate 一致。
+#
+# TODO(待样机): 引脚取自同板母本 (rk3506, 折臂吊/油压汽车吊 2026-09 现场实测值),
+# 本机型实机接线尚未核定。样机到位后逐路核对 chip/pin 与 active_low, 核对前如需
+# 屏蔽某路, 将该路 enabled 改为 false (禁止删通道, 映射表仍按通道名派生)。
+
+# 安全门控: 逐路开关 (false = 该路不请求 GPIO, 用于样机接线未核定时临时屏蔽)
+[relay1]
+chip = "/dev/gpiochip2"
+pin = 8
+active_low = true
+enabled = true
+
+[relay2]
+chip = "/dev/gpiochip3"
+pin = 13
+active_low = true
+enabled = true
+
+[normal_light]
+chip = "/dev/gpiochip3"
+pin = 6
+active_low = true
+enabled = true
+
+[warning_light]
+chip = "/dev/gpiochip2"
+pin = 16
+active_low = true
+enabled = true
+
+[alarm_light]
+chip = "/dev/gpiochip2"
+pin = 15
+active_low = true
+enabled = true
+
+[alarm_sound]
+chip = "/dev/gpiochip2"
+pin = 14
+active_low = true
+enabled = true

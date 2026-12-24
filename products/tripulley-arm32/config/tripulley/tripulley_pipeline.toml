@@ -1,0 +1,59 @@
+# 三滑轮汽车吊采集/process 管道配置 (出厂件; release 部署)
+# 采集源: hardware = SPI AD7689 四路模拟量 + GPIO 双路防过卷开关 (实机接线)。
+# 台架/无接线调试可临时改回 "mock"。
+[data_source]
+type = "hardware"
+# type = "hardware" 时使用的传感器配置 (相对 config/tripulley)
+spi_config = "sensors/tripulley_spi_adc_config.toml"
+gpio_config = "sensors/tripulley_gpio_input_config.toml"
+
+[collection]
+interval_ms = 50
+initial_sequence = 0
+# 0 = 自动取 10 × interval_ms (断流判定)
+stale_timeout_ms = 0
+
+[retry]
+max_retries = 5
+retry_delay_ms = 200
+
+[database]
+path = "/var/lib/qt-rust-demo/tripulley_data.db"
+# 可选: 生产数据目录 (mock 快照落盘); 缺省不留存
+# production_dir = "/userdata/qt-rust-demo/tripulley-production"
+
+# raw/filtered 双表落库 (max_rows = 0 关闭行数上限清理)
+[storage]
+enabled = true
+
+[storage.raw]
+enabled = true
+batch_size = 100
+flush_interval_secs = 5
+max_rows = 100000
+
+[storage.filtered]
+enabled = true
+batch_size = 100
+flush_interval_secs = 5
+max_rows = 100000
+
+# 6 通道逐通道 EMA (首样本直通); 开关量默认直通 (α=1.0)
+[filter]
+ema_alpha = 0.25
+alpha_main_boom_angle = 0.25
+alpha_boom_length = 0.25
+alpha_tension_main = 0.25
+alpha_tension_aux = 0.25
+alpha_hook_switch_main = 1.0
+alpha_hook_switch_aux = 1.0
+
+[process]
+interval_ms = 100
+max_rows = 518400
+# 0 = 每个 tick 落库; >0 = 按间隔抽样落库 (快照仍逐 tick 发布)
+persist_interval_ms = 1000
+
+# 报警区间表 (tripulley_alarm_records) 行数上限; 活跃区间行豁免 purge
+[alarm_storage]
+max_rows = 50000

@@ -1,0 +1,12 @@
+# 三滑轮汽车吊出厂钩头配置 (工厂件; 部署链推送, 现场不修改)
+#
+# aux_hook_enabled: 副钩是否启用 (T5/T6 接入; 本阶段只做主钩标定/展示)
+# multipliers: 倍率候选表 (标定页选择标定倍率 m_cal, 主界面选择工作倍率 m_work)
+#
+# 倍率语义: W = m_work × T, 其中 T 为单股张力 (t)、W 为总起重量 (t, 含吊钩自重)。
+# 标定保存时 m_work 重置为 m_cal; 主界面人工切换的工作倍率落
+# config/tripulley/tripulley_working_condition.toml (设备自治件)。
+
+[hook]
+aux_hook_enabled = true
+multipliers = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]

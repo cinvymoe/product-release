@@ -1,0 +1,5 @@
+# tripulley 主题定时切换 (设备自治件: 随产品配置分发, 现场可改)
+# day_time 起切日间, night_time 起切夜间 (北京时间 HH:MM); 两者相同 = 关闭定时切换。
+[theme]
+day_time = "08:00"
+night_time = "17:30"
