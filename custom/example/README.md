@@ -15,7 +15,7 @@ sudo ./deploy/factory-deploy.sh --product loader --custom acme      # Linux
 | 文件 | 作用 |
 |---|---|
 | `config/shared/system/company.toml` | 公司标识（`comnav` / `seezol`） |
-| `config/<product>/*mqtt*.toml` | MQTT 服务器与凭据（默认 `sz001`） |
+| `config/<product>/*mqtt*.toml` | MQTT 服务器与凭据。出厂默认不带：设备首次启动生成空凭据文件，凭据没配齐不建连；在设备的 MQTT 设置卡填，或照 `config/shared/system/mqtt.example.toml` 填好后出厂 `--custom` 预填 |
 | `apn` | 4G APN（写设备 `/etc/ec200a-apn`，默认 `mobile`） |
 
 ## 注意
