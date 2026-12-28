@@ -26,7 +26,7 @@ Windows (PowerShell, **管理员**):
 .\deploy\factory-deploy.ps1 -Product loader
 ```
 
-出厂部署按三步推：**程序** → **出厂集**（`products/<车型>-<架构>/config/**`）→ **定制盖上**（`custom/<定制>/config/**`）。车型、架构、板型、crate 都读发布仓根的 `vehicles.tsv`，不在脚本里写死；要选定制加 `--custom <定制>` / `-Custom <定制>`（须在该车型 `customs` 里，见[车型定制](#车型定制custom)）。
+出厂部署按三步推：**程序** → **出厂集**（`products/<车型>-<架构>/config/**`）→ **定制盖上**（`custom/<车型>/<定制>/config/**`）。车型、架构、板型、crate 都读发布仓根的 `vehicles.tsv`，不在脚本里写死；要选定制加 `--custom <定制>` / `-Custom <定制>`（须在该车型 `customs` 里，见[车型定制](#车型定制custom)）。
 
 ## 入口（Makefile / 引导）
 
@@ -37,7 +37,7 @@ make guide                              # 直接进入部署引导
 make help                               # 用法/车型/修饰符/保护说明 (非交互裸 make 同样打印帮助并退出 0)
 ```
 
-- 产品清单读发布仓根 `vehicles.tsv`（唯一产品来源，主仓出厂快照产出；列为 `id`、`model`、`arch`、`board`、`crate`、`prefix`、`torque`、`customs`、`default_custom`）。`./deploy/factory-deploy.sh --list` / `-List` 列出车型；新增车型只需快照多一行，脚本与 `Makefile` 不改。
+- 产品清单读发布仓根 `vehicles.tsv`（唯一产品来源，主仓出厂快照产出、每次快照覆盖；仓里带一份，新 clone 就能 `--list` / `make`；列为 `id`、`model`、`arch`、`board`、`crate`、`prefix`、`torque`、`customs`、`default_custom`）。`./deploy/factory-deploy.sh --list` / `-List` 列出车型；新增车型只需快照多一行，脚本与 `Makefile` 不改。
 - `make deploy` 透传修饰符: `CUSTOM`→`--custom`、`BOOT`→`--boot`、`STRATEGY`→`--strategy`、`LOAD_CHARTS`→`--load-charts`（清单 `torque = 1` 且带载荷表库的车型）、`SKIP_FLASH=1`→`--skip-flash`、`SKIP_VERIFY=1`→`--skip-verify`、`DRY_RUN=1`→`--dry-run`、`YES=1`→`--yes`；`SERIAL=<序列号>` 作为 `ANDROID_SERIAL` 传给 adb；`SKIP_SYNC=1` 跳过 `deploy/lib/sync.sh`。缺 `PRODUCT`、车型不在清单里、`CUSTOM` 不在该车型 `customs` 里都会报错并列出清单车型。不重写 `sync.sh` / `factory-deploy.sh` 的部署与保护逻辑。
 - `./deploy/factory-deploy.sh --guide` 或在交互终端不带参数直接运行 `./deploy/factory-deploy.sh` 进入同一引导（取消/EOF 退出 0，Ctrl+C 退出 130；破坏性部署额外确认输入 `YES`）；非交互无参仍报错并列出清单车型。
 - Windows: `.\deploy\factory-deploy.ps1` 不带任何参数且在交互终端运行时进入同样的引导（选车型 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认）；非交互无参仍报错。
@@ -126,7 +126,7 @@ make release-tag TAG=vX.Y.Z
 ```text
 product-release/
 ├── Makefile                      # make 入口 (裸 make 引导 / deploy / guide / help；车型读 vehicles.tsv)
-├── vehicles.tsv                  # ⑦ 车型清单 (唯一产品来源，主仓出厂快照产出)
+├── vehicles.tsv                  # ⑦ 车型清单 (唯一产品来源，主仓出厂快照产出；仓里带一份，快照时覆盖)
 ├── flash/                       ① 平台烧录文件（板型目录，镜像走 artifacts/）
 │   ├── rk3506/{manifest.toml,parameter.txt,md5sum.txt,boot-variants.toml}  arm32
 │   └── rk3568-s962/manifest.toml                            arm64
@@ -138,7 +138,9 @@ product-release/
 │   ├── config/                  # 出厂集（随版本走 + 设备上自己改的初始值，不带现场数据）
 │   ├── load-charts/             # 力矩车型的载荷表库 (load-charts.toml + CSV，入 git)
 │   └── usb/upgrade.sha256       # 最小 USB 升级包的校验值
-├── custom/                      ④ 车型定制（主仓出厂快照按车型生成，示例入 git）
+├── custom/                      ④ 车型定制（主仓出厂快照按车型生成，入 git）
+│   ├── <车型>/<定制>/config/**    # 出厂部署第三步逐文件盖到设备 config/ 下的那几份（只收与出厂集默认有差异的定制）
+│   └── example/                 # 版式示例 (部署脚本不读)
 ├── deploy/                      ⑤⑥ 部署脚本
 │   ├── factory-deploy.sh        # Linux
 │   ├── factory-deploy.ps1       # Windows
@@ -150,14 +152,13 @@ product-release/
 
 ## 车型定制（custom/）
 
-`custom/<定制>/` 由主仓出厂快照按车型定制生成，不手写；`custom/example/` 只是版式示例（见 [custom/example/README.md](custom/example/README.md)）。可选哪几套、默认哪一套登记在 `vehicles.tsv` 的 `customs` / `default_custom` 列。
+`custom/<车型>/<定制>/` 由主仓出厂快照按车型定制生成，不手写；`custom/example/` 只是版式示例（见 [custom/example/README.md](custom/example/README.md)）。可选哪几套、默认哪一套登记在 `vehicles.tsv` 的 `customs` / `default_custom` 列。同名定制会被多个车型共用（每个车型都有 `standard`），所以定制目录按车型分，不堆在 `custom/<定制>/`。
 
-部署时带 `--custom <定制>`（Windows `-Custom <定制>`），名字不在该车型 `customs` 里就报错退出、不碰设备。三步里的第三步：
+部署时带 `--custom <定制>`（Windows `-Custom <定制>`），名字不在该车型 `customs` 里就报错退出、不碰设备。三步里的第三步：把 `custom/<车型>/<定制>/config/` 逐文件盖到设备 `config/` 下。
 
-1. 把 `custom/<定制>/config/` 逐文件盖到设备 `config/` 下
-2. 把 `custom/<定制>/apn`（如有）写进设备 `/etc/ec200a-apn`
+主仓快照只给「与出厂集默认有差异」的定制出目录（git 存不了空目录），与默认逐字节一致的定制（通常就是 `standard`）没有目录：`--custom` 指到该车型的默认定制而没有目录时按「没有要盖的文件」继续；别的定制缺目录则在擦除设备前报错退出。不带 `--custom` 最省事，此时设备上留的是出厂集里按 `default_custom` 拼好的那份，脚本会打印用的是哪个默认定制。
 
-不带 `--custom` 时设备上留的是出厂集里按 `default_custom` 拼好的那份，脚本会打印用的是哪个默认定制。账号、密码这类设备自治值不进定制。
+旧手写 custom 里的 `apn` 这类非配置预填这次不搬：新定制只放功能开关拼出来的配置，出厂部署不再写设备 `/etc/ec200a-apn`。账号、密码这类设备自治值不进定制。
 
 ## 制品通道（内网 NAS）
 
@@ -186,7 +187,7 @@ product-release/
 bash deploy/lib/sync-selftest.sh
 ```
 
-**出厂部署回归自检**（假 adb + 临时骨架，不碰真设备、不联网）：读 `vehicles.tsv` 的三步推送顺序与文件集、定制盖上的值、载荷表、自启安装名，以及缺 `vehicles.tsv`、非法 `--custom`、缺 custom 目录都退出非 0：
+**出厂部署回归自检**（假 adb + 临时骨架，不碰真设备、不联网）：读 `vehicles.tsv` 的三步推送顺序与文件集、按车型出的定制目录（同名定制只上本车型那一份；默认定制没有目录就不盖）、载荷表、自启安装名、仓库自带的 `vehicles.tsv` 能被 `--list` 读出，以及缺 `vehicles.tsv`（退出 1）、非法 `--custom`（退出 1）、非默认定制缺目录（退出 3）、冷启动验收失败（退出 4）都按约定退出：
 
 ```bash
 bash deploy/factory-deploy-selftest.sh

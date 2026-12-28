@@ -24,10 +24,13 @@
 # 出厂三步 (在 校验制品 → 选产品/板型 → 可选烧录 → 出厂擦除 之后, 自启之前):
 #   5 推程序      artifacts/products/<车型>-<架构>/runtime + 最小 USB 包
 #   6 推出厂集    products/<车型>-<架构>/config/**   (随版本走 + 设备初值的整套默认配置)
-#   7 盖上定制    --custom <定制> (须在该车型 customs 里) → custom/<定制>/config/** 逐文件覆盖
+#   7 盖上定制    --custom <定制> (须在该车型 customs 里) → custom/<车型>/<定制>/config/** 逐文件覆盖
 #   8 推载荷表    仅清单 torque = 1 且发布仓带 products/<车型>-<架构>/load-charts/ 的车型
 #   9 装自启 + 冷启动验收
 # 不带 --custom = 只推前两步 (出厂集已按车型默认定制拼好)。三样的本地文件在擦除设备之前先校验齐。
+# 定制目录按车型出: custom/<车型>/<定制>/config/** (同名定制会被多个车型共用, 不能都堆在按定制名分的同一个目录里)。
+# 新定制只放功能开关; 旧手写 custom 里的 apn 这类非配置预填不搬, 本脚本不写 /etc/ec200a-apn。
+# 主仓快照对与出厂集默认逐字节一致的定制不出目录 (git 存不了空目录): 默认定制没有目录 = 没有要盖的文件, 其余缺目录报错退出 3。
 #
 # boot 变体: --boot <变体名或文件名>；不传=flash/<board>/boot-variants.toml 的 default。
 # 整包 update.img 装的是厂家原版 boot，不按变体清单；整包模式只允许缺省 boot 变体。
@@ -653,7 +656,7 @@ run_guide() {
 	echo
 	echo "---- 补部署参数（直接回车用默认；输入 q 取消）----"
 	while true; do
-		guide_read_line g_custom "CUSTOM（可选，车型定制代号，盖上 custom/<定制>/config；可选: $(veh_get "$p" customs)；回车=不盖，用出厂集默认 $(veh_get "$p" default_custom)）: "
+		guide_read_line g_custom "CUSTOM（可选，车型定制代号，盖上 custom/$p/<定制>/config；可选: $(veh_get "$p" customs)；回车=不盖，用出厂集默认 $(veh_get "$p" default_custom)）: "
 		[ -z "$g_custom" ] && break
 		veh_has_custom "$p" "$g_custom" && break
 		echo "车型 $p 没有定制 '$g_custom'，可选: $(veh_get "$p" customs)（见 vehicles.tsv 的 customs 列）。"
@@ -796,7 +799,7 @@ run_guide() {
 		echo "序列号 (SERIAL→ANDROID_SERIAL): 未指定（未检测到 adb 设备；确认执行时再连接 adb 设备）"
 	fi
 	echo "参数当前值与默认值:"
-	echo "  - CUSTOM: ${g_custom:-（空）}（可选: $(veh_get "$p" customs)；回车=不盖，用出厂集默认 $(veh_get "$p" default_custom)；指定时盖上 custom/<定制>/config）"
+	echo "  - CUSTOM: ${g_custom:-（空）}（可选: $(veh_get "$p" customs)；回车=不盖，用出厂集默认 $(veh_get "$p" default_custom)；指定时盖上 custom/$p/<定制>/config）"
 	if [ "$g_boot_supported" = "1" ]; then
 		echo "  - BOOT: ${g_boot:-（空，使用清单 default ${g_boot_default}）}（默认: flash/$p_board/boot-variants.toml 的 default=${g_boot_default}；空=默认；仅 ARM32 有 boot-variants 的产品）"
 	else
@@ -817,7 +820,7 @@ run_guide() {
 	fi
 	echo " 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）"
 	echo "可选项（仅该产品支持的）:"
-	echo "  - CUSTOM=<定制>（可选，车型定制，盖上 custom/<定制>/config；可选: $(veh_get "$p" customs)）"
+	echo "  - CUSTOM=<定制>（可选，车型定制，盖上 custom/$p/<定制>/config；可选: $(veh_get "$p" customs)）"
 	if [ "$g_boot_supported" = "1" ]; then
 		echo "  - BOOT=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: ${g_boot_available:-无}；默认 ${g_boot_default}）"
 	fi
@@ -1119,10 +1122,14 @@ dest="$REPO_ROOT/products/$PRODUCT-$arch"
 art="$ARTIFACTS/products/$PRODUCT-$arch"
 # 清单前缀可能是文件前缀 (lorry_crane) 也可能是带下划线的表前缀 (lorry_crane_), 载荷表文件名用不带下划线的
 LOAD_CHARTS_PREFIX="$(veh_get "$PRODUCT" prefix)"; LOAD_CHARTS_PREFIX="${LOAD_CHARTS_PREFIX%_}"
-custom_dir=""
+custom_dir=""; custom_skip=""   # custom_skip 非空 = 所选定制即出厂集默认, 没有要盖的文件
 if [ -n "$CUSTOM" ]; then
-	custom_dir="$REPO_ROOT/custom/$CUSTOM"
-	[ -d "$custom_dir" ] || die "缺少 custom 目录: $custom_dir" 3
+	custom_dir="$REPO_ROOT/custom/$PRODUCT/$CUSTOM"
+	if [ ! -d "$custom_dir" ] && [ "$CUSTOM" = "$(veh_get "$PRODUCT" default_custom)" ]; then
+		custom_skip=1
+	elif [ ! -d "$custom_dir" ]; then
+		die "缺少定制目录: $custom_dir（清单里有 '$CUSTOM' 但主仓快照没出这个目录：与出厂集默认逐字节一致的定制不出目录，默认定制不带 --custom 即可；否则是快照不全）" 3
+	fi
 fi
 
 echo "=================================================================="
@@ -1396,22 +1403,19 @@ push_config_tree "$dest/config"
 ok "出厂集推送完成"
 
 # ---- 7 盖上定制 ----
-step "[7/9] 盖上定制 (custom/<定制>/config/**)"
-if [ -n "$CUSTOM" ]; then
+step "[7/9] 盖上定制 (custom/$PRODUCT/<定制>/config/**)"
+if [ -z "$CUSTOM" ]; then
+	ok "未选定制 (--custom): 设备上保持出厂集默认 (清单 default_custom = $(veh_get "$PRODUCT" default_custom))"
+elif [ -n "$custom_skip" ]; then
+	ok "定制 '$CUSTOM' 即出厂集默认 (清单 default_custom), 快照没出 custom/$PRODUCT/$CUSTOM/, 没有要盖的文件"
+else
+	custom_rel="custom/$PRODUCT/$CUSTOM"
 	if [ -d "$custom_dir/config" ]; then
 		push_config_tree "$custom_dir/config"
+		ok "$custom_rel/config 已盖上出厂集"
+	else
+		warn "$custom_rel 里没有 config/, 设备上保持出厂集"
 	fi
-	if [ -f "$custom_dir/apn" ]; then
-		apn="$(tr -d '[:space:]' < "$custom_dir/apn")"
-		run_sh "echo '$apn' > /etc/ec200a-apn"
-		ok "APN: $apn"
-	fi
-	if [ ! -d "$custom_dir/config" ] && [ ! -f "$custom_dir/apn" ]; then
-		warn "custom/$CUSTOM 里既没有 config/ 也没有 apn，设备上保持出厂集"
-	fi
-	ok "custom/$CUSTOM 已盖上"
-else
-	ok "未选定制 (--custom): 保持出厂集默认 (清单 default_custom = $(veh_get "$PRODUCT" default_custom); APN=mobile)"
 fi
 
 # ---- 8 推载荷表 (带库的力矩车型: 所选工况生成的 TOML; 定制盖上之后, 自启之前) ----

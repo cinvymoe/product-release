@@ -11,7 +11,7 @@
       4 出厂擦除
       5 推程序（运行时 + 可执行 + 最小 USB 包）
       6 推出厂集（products/<车型>-<架构>/config/**）
-      7 盖上定制（custom/<定制>/config/**；-Custom 须在该车型清单 customs 里）
+      7 盖上定制（custom/<车型>/<定制>/config/**；-Custom 须在该车型清单 customs 里）
       8 推载荷表（仅清单 torque = 1 且带载荷表库的车型）
       9 装自启 + 冷启动验收
          - ARM32 会先禁用出厂固件的 pre_init/S10lv_demo（它抢 DRM master 和 CMA，
@@ -41,7 +41,7 @@
     车型 id (发布仓根 vehicles.tsv 的 id 列; 如 folding / truckcrane / lorrycrane; 清单是唯一产品来源)
 
 .PARAMETER Custom
-    车型定制名 (可选; 须在 vehicles.tsv 该车型 customs 列里; 盖上 custom/<定制>/config/**)
+    车型定制名 (可选; 须在 vehicles.tsv 该车型 customs 列里; 盖上 custom\<车型>\<定制>\config\**)
 
 .PARAMETER SkipFlash
     跳过烧录（设备已烧好固件时用）
@@ -143,6 +143,9 @@ $DeviceDir  = '/data/local/tmp/qt-rust-demo'
 
 # ---- 车型清单 (vehicles.tsv: 发布仓唯一产品来源, 制表符分隔, 带表头) ----
 #   id  model  arch  board  crate  prefix  torque  customs  default_custom
+# 定制目录按车型出: custom\<车型>\<定制>\config\** (同名定制会被多个车型共用, 不能都堆在按定制名分的同一个目录里)。
+# 新定制只放功能开关; 旧手写 custom 里的 apn 这类非配置预填不搬, 本脚本不写 /etc/ec200a-apn。
+# 主仓快照对与出厂集默认逐字节一致的定制不出目录 (git 存不了空目录): 默认定制没有目录 = 没有要盖的文件, 其余缺目录报错退出。
 $VehiclesTsv = Join-Path $RepoRoot 'vehicles.tsv'
 $VehiclesExpect = @('id', 'model', 'arch', 'board', 'crate', 'prefix', 'torque', 'customs', 'default_custom')
 
@@ -752,7 +755,7 @@ function Show-InteractiveGuide {
     $gCustomValid = @($gInfo.Customs)
     $gCustomDefault = $gInfo.DefaultCustom
     while ($true) {
-        $gCustom = Read-GuideLine -Prompt ("CUSTOM（可选，该车型定制之一: {0}，对应 custom/<定制>；空=不盖定制，出厂集已是默认定制 {1}）: " -f ($gCustomValid -join ', '), $gCustomDefault)
+        $gCustom = Read-GuideLine -Prompt ("CUSTOM（可选，该车型定制之一: {0}，对应 custom\{2}\<定制>；空=不盖定制，出厂集已是默认定制 {1}）: " -f ($gCustomValid -join ', '), $gCustomDefault, $gProduct)
         if (-not $gCustom) { break }
         if ($gCustomValid -contains $gCustom) { break }
         Write-Host ("无效 CUSTOM='{0}'：不在车型 {1} 的 customs 里（可选: {2}）。" -f $gCustom, $gProduct, ($gCustomValid -join ', '))
@@ -911,7 +914,7 @@ function Show-InteractiveGuide {
         Write-Host '序列号 (SERIAL→ANDROID_SERIAL): 未指定（未检测到 adb 设备；确认执行时再连接 adb 设备）'
     }
     Write-Host '参数当前值与默认值:'
-    if ($gCustom) { Write-Host "  - Custom: $gCustom（默认: 空=不盖定制；指定时用 custom\$gCustom\config\** 盖上出厂集）" } else { Write-Host "  - Custom: （空；出厂集已是默认定制 $gCustomDefault）（默认: 空=不盖定制；指定时用 custom/<定制>/config/** 盖上出厂集）" }
+    if ($gCustom) { Write-Host "  - Custom: $gCustom（默认: 空=不盖定制；指定时用 custom\$gProduct\$gCustom\config\** 盖上出厂集）" } else { Write-Host "  - Custom: （空；出厂集已是默认定制 $gCustomDefault）（默认: 空=不盖定制；指定时用 custom\$gProduct\<定制>\config\** 盖上出厂集）" }
     if ($gBootSupported) {
         if ($gBoot) { Write-Host "  - Boot: $gBoot（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" } else { Write-Host "  - Boot: （空，使用清单 default $gBootDefault）（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" }
     } else {
@@ -936,7 +939,7 @@ function Show-InteractiveGuide {
     }
     Write-Host ' 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）'
     Write-Host '可选项（仅该产品支持的）:'
-    Write-Host '  - Custom=<定制>（可选，须在该车型清单 customs 里；出厂集之后盖上 custom/<定制>/config/**）'
+    Write-Host '  - Custom=<定制>（可选，须在该车型清单 customs 里；出厂集之后盖上 custom\<车型>\<定制>\config\**）'
     if ($gBootSupported) { Write-Host "  - Boot=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: $gBootAvailable；默认 $gBootDefault）" }
     Write-Host '  - FlashStrategy=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）'
     if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（力矩车型且带载荷表库；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
@@ -946,7 +949,7 @@ function Show-InteractiveGuide {
     Write-Host '注意事项:'
     Write-Host '  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认'
     Write-Host '  - 保护说明: -Yes / YES=1 仅用于确认，不绕过任何校验与保护'
-    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、力矩车型 LOAD_CHARTS 工况校验、定制须在该车型清单 customs 里、缺 custom/<定制> 目录在擦除设备前就失败、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
+    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、力矩车型 LOAD_CHARTS 工况校验、定制须在该车型清单 customs 里、非默认定制缺 custom\<车型>\<定制> 目录在擦除设备前就失败、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
     Write-Host '  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（Boot 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）'
     Write-Host '  - 保护说明: 力矩车型 LOAD_CHARTS 工况校验与库 sha256 校验（仅清单 torque = 1 且带载荷表库的车型生效；selected_key=第一项，缺省取库默认）'
     if ($gMultiDevice) {
@@ -1020,8 +1023,17 @@ $DataDir = if ($arch -eq 'arm32') { '/var/lib/qt-rust-demo' } else { '/userdata/
 if (-not (Test-Path -LiteralPath (Join-Path $Dest 'config') -PathType Container)) {
     throw "缺出厂集: $(Join-Path $Dest 'config')（发布仓需要 products\$Product-$arch\config\**，来自主仓出厂快照）"
 }
-if ($Custom -and -not (Test-Path -LiteralPath (Join-Path $RepoRoot "custom\$Custom") -PathType Container)) {
-    throw "缺少 custom 目录: $(Join-Path $RepoRoot "custom\$Custom")"
+$customDir  = ''
+$customSkip = $false   # $true = 所选定制即出厂集默认定制, 快照没出目录, 没有要盖的文件
+if ($Custom) {
+    $customDir = Join-Path $RepoRoot "custom\$Product\$Custom"
+    if (-not (Test-Path -LiteralPath $customDir -PathType Container)) {
+        if ($Custom -eq $Vehicles[$Product].DefaultCustom) {
+            $customSkip = $true
+        } else {
+            throw "缺少定制目录: $customDir（清单里有 '$Custom' 但主仓快照没出这个目录：与出厂集默认逐字节一致的定制不出目录，默认定制不带 -Custom 即可；否则是快照不全）"
+        }
+    }
 }
 
 function Write-Step([string]$msg) { Write-Host ""; Write-Host "== $msg ==" -ForegroundColor Yellow }
@@ -1695,9 +1707,12 @@ if ($factoryCount -eq 0) { throw "出厂集为空: $cfgRoot" }
 Write-Ok "出厂集推送完成 ($factoryCount 份)"
 
 # ---- 7 盖上定制 ----
-Write-Step '[7/9] 盖上定制 (custom/<定制>/config/**)'
-if ($Custom) {
-    $customDir = Join-Path $RepoRoot "custom\$Custom"
+Write-Step "[7/9] 盖上定制 (custom/$Product/<定制>/config/**)"
+if (-not $Custom) {
+    Write-Warn2 "未指定 -Custom：不盖定制，保持出厂集默认 (清单 default_custom = $($Vehicles[$Product].DefaultCustom))"
+} elseif ($customSkip) {
+    Write-Ok "定制 '$Custom' 即出厂集默认 (清单 default_custom), 快照没出 custom\$Product\$Custom\, 没有要盖的文件"
+} else {
     $ccfg = Join-Path $customDir 'config'
     if (Test-Path -LiteralPath $ccfg -PathType Container) {
         Get-ChildItem -Path $ccfg -Recurse -File | ForEach-Object {
@@ -1707,19 +1722,10 @@ if ($Custom) {
             Invoke-Adb @('shell', "rm -f $DeviceDir/config/$rel")
             Invoke-Adb @('push', $_.FullName, "$DeviceDir/config/$rel")
         }
+        Write-Ok "custom\$Product\$Custom\config 已盖上出厂集"
+    } else {
+        Write-Warn2 "custom\$Product\$Custom 里没有 config\, 设备上保持出厂集"
     }
-    $apnFile = Join-Path $customDir 'apn'
-    if (Test-Path -LiteralPath $apnFile) {
-        $apn = (Get-Content $apnFile -Raw).Trim()
-        Invoke-Adb @('shell', "echo '$apn' > /etc/ec200a-apn")
-        Write-Ok "APN: $apn"
-    }
-    if (-not (Test-Path -LiteralPath $ccfg -PathType Container) -and -not (Test-Path -LiteralPath $apnFile)) {
-        Write-Warn2 "custom\$Custom 里既没有 config\ 也没有 apn，设备上保持出厂集"
-    }
-    Write-Ok "custom\$Custom 已盖上出厂集"
-} else {
-    Write-Warn2 "未指定 -Custom：不盖定制，保持出厂集默认 (清单 default_custom = $($Vehicles[$Product].DefaultCustom))"
 }
 
 # ---- 8 推载荷表 (带库的力矩车型所选工况生成的 TOML; 定制之后, 自启之前) ----

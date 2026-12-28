@@ -98,12 +98,12 @@ define HELP_TEXT
 
 make deploy 说明:
   - 等价于: ./deploy/lib/sync.sh && sudo ./deploy/factory-deploy.sh --product <车型> [参数...]
-  - 出厂部署三步: 程序 → 出厂集 (products/<车型>-<架构>/config/**) → 定制盖上 (custom/<定制>/config/**)
+  - 出厂部署三步: 程序 → 出厂集 (products/<车型>-<架构>/config/**) → 定制盖上 (custom/<车型>/<定制>/config/**)
   - 不绕过任何既有保护: --yes/YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、
     力矩车型 LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）。
   - 缺少 PRODUCT、PRODUCT 不在 vehicles.tsv、CUSTOM 不在该车型 customs 里时，报错退出非 0。
   - 透传的修饰符:
-      CUSTOM=<定制>          选该车型的定制 (--custom；须在 vehicles.tsv 该车型 customs 里)
+      CUSTOM=<定制>          选该车型的定制 (--custom；须在 vehicles.tsv 该车型 customs 里；盖上 custom/<车型>/<定制>/config/**)
       BOOT=<变体名>          仅 ARM32 支持 boot-variants 的车型 (--boot)
       STRATEGY=auto|partition|update  烧录策略 (--strategy，ARM32 默认 partition / ARM64 默认 update)
       LOAD_CHARTS=<k1,k2>    载荷表工况 (--load-charts；仅清单 torque = 1 且带载荷表库的车型)

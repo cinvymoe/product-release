@@ -1,15 +1,16 @@
 # custom/ — 车型定制（由主仓出厂快照生成）
 
-`custom/<定制>/` 不在发布仓里手写。它由主仓出厂快照（`rust_crane` 的 `scripts/release-stage.sh`）按车型定制生成后带进发布仓。可选哪几套定制、默认用哪一套，登记在发布仓根的 `vehicles.tsv`：`customs` 列是该车型的定制清单（逗号分隔，至少含 `standard`），`default_custom` 是默认定制。定制开关的源头在主仓 `config/vehicles/<车型>/custom/<定制>.toml`。
+`custom/<车型>/<定制>/` 不在发布仓里手写。它由主仓出厂快照（`rust_crane` 的 `scripts/release-stage.sh`）按车型定制生成后带进发布仓。可选哪几套定制、默认用哪一套，登记在发布仓根的 `vehicles.tsv`：`customs` 列是该车型的定制清单（逗号分隔，至少含 `standard`），`default_custom` 是默认定制。定制开关的源头在主仓 `config/vehicles/<车型>/custom/<定制>.toml`。
+
+同名定制会被多个车型共用（每个车型都有 `standard`），所以定制目录按车型分：`custom/<车型>/<定制>/`，不堆在 `custom/<定制>/`。
 
 `custom/example/` 只是版式示例，说明一套定制长什么样；部署脚本不读它。
 
 ## 一套定制的形状
 
 ```text
-custom/<定制>/
-├── config/**    # 出厂部署第三步逐文件盖到设备 config/ 下的那几份
-└── apn          # 可选：内容写进设备 /etc/ec200a-apn（4G APN）
+custom/<车型>/<定制>/
+└── config/**    # 出厂部署第三步逐文件盖到设备 config/ 下的那几份
 ```
 
 ## 怎么用
@@ -21,10 +22,13 @@ sudo ./deploy/factory-deploy.sh --product <车型> --custom <定制>      # Linu
 .\deploy\factory-deploy.ps1 -Product <车型> -Custom <定制>            # Windows
 ```
 
-推的顺序是三步：程序 → 出厂集（`products/<车型>-<架构>/config/**`）→ `custom/<定制>/config/**` 盖上。
+推的顺序是三步：程序 → 出厂集（`products/<车型>-<架构>/config/**`）→ `custom/<车型>/<定制>/config/**` 盖上。
+
+主仓快照只给「与出厂集默认有差异」的定制出目录（git 存不了空目录），与默认逐字节一致的定制（通常就是 `standard`）没有目录：`--custom` 指到该车型的默认定制而没有目录时按「没有要盖的文件」继续；别的定制缺目录会在擦除设备前报错退出。不带 `--custom` 最省事。
 
 ## 注意
 
-- 定制目录里只放要盖的那几份（语言、打印机、LoRa、MQTT/4G 开关、报警输出、选装件这类），没给的保持出厂集的值。
+- 定制目录里只放要盖的那几份（语言、打印机、LoRa、MQTT/4G 开关、报警输出、选装件这类功能开关拼出来的配置），没给的保持出厂集的值。
+- 旧手写 custom 里的 `apn` 这类非配置预填这次不搬：新定制只放功能开关，出厂部署不再写设备 `/etc/ec200a-apn`（APN 留在设备上）。
 - 账号、密码这类设备自治值不进定制（MQTT 凭据留在设备上）。
 - 要改定制内容，改主仓 `config/vehicles/<车型>/custom/<定制>.toml` 的开关后重新出厂快照，不要在发布仓里手改。

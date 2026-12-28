@@ -1,10 +1,11 @@
 #!/bin/bash
 # factory-deploy-selftest.sh — deploy/factory-deploy.sh 出厂流程自测（假 adb：不碰设备、不需要真实制品）
 #
-# 搭一个最小发布仓骨架（vehicles.tsv + deploy/ + flash/ + products/<车型>-<架构>/config + artifacts + custom/<定制>），
+# 搭一个最小发布仓骨架（vehicles.tsv + deploy/ + flash/ + products/<车型>-<架构>/config + artifacts + custom/<车型>/<定制>），
 # 用假 adb 把设备文件系统落在临时目录里，检查：
-#   - 产品清单: vehicles.tsv 缺失/非法、--list、非法产品、--custom 不在该车型 customs
+#   - 产品清单: vehicles.tsv 缺失/非法、--list、非法产品、--custom 不在该车型 customs、仓库自带的 vehicles.tsv
 #   - 出厂三步: 推送顺序 程序 → 出厂集 → 定制盖上 → (载荷表) → 自启；设备端文件集与内容
+#   - 定制目录: 按车型出 (custom/<车型>/<定制>/)；同名定制别的车型不上设备；默认定制没有目录 = 没有要盖的文件
 #   - 载荷表: 力矩车型带载荷表库才生成；带库才能 --load-charts / --list-load-charts
 #   - 自启: ARM32 落盘名 /etc/init.d/pre_init/S10qt-app-<车型>；ARM64 把 PRODUCT=<车型> 渲染进 kiosk-launch.sh
 #   - 设备脚本: 按安装名取产品、缺 PRODUCT 报错
@@ -60,7 +61,7 @@ mk_fake_tools() {   # $1=bin 目录
 # 假 adb (factory-deploy-selftest 用): 设备文件系统落在 $FAKE_ADB_ROOT, 每次调用记一行到 $FAKE_ADB_LOG。
 # shell/push 里的绝对路径只放行出厂部署会碰到的设备路径, 并原样搬到 $FAKE_ADB_ROOT 下执行; 其余路径拒绝 (exit 99)。
 : "${FAKE_ADB_ROOT:?}" "${FAKE_ADB_LOG:?}"
-ALLOW_RE='^/(data/local/tmp/qt-rust-demo|etc/init\.d|etc/ec200a-apn|var/lib/qt-rust-demo|userdata/qt-rust-demo|dev/null|sys/kernel/debug/dri)(/|$)'
+ALLOW_RE='^/(data/local/tmp/qt-rust-demo|etc/init\.d|var/lib/qt-rust-demo|userdata/qt-rust-demo|dev/null|sys/kernel/debug/dri)(/|$)'
 PATH_RE='(^|[^A-Za-z0-9_./-])(/[A-Za-z0-9_./-]+)'
 STUBS='pidof() { [ "${1:-}" = "${FAKE_ADB_APP:-}" ] && { echo 4242; return 0; }; return 1; }; killall() { return 0; }; kill() { return 0; }; sync() { return 0; }'
 log() { printf '%s\n' "$*" >>"$FAKE_ADB_LOG"; }
@@ -111,8 +112,9 @@ write_fixture_tsv() {   # → $TMP/vehicles.tsv
 }
 
 # mk_skel <目录>: 按 vehicles.tsv 搭最小发布仓骨架。每个车型: products/<车型>-<架构>/config (出厂集, 4 份)、
-# artifacts/products/<车型>-<架构>/{runtime,usb} (程序)、载荷表库 (发布仓该车型带库才复制);
-# 每个<定制>: custom/<定制>/config (2 份, 其中 1 份与出厂集同路径) + apn。
+# artifacts/products/<车型>-<架构>/{runtime,usb} (程序)、载荷表库 (发布仓该车型带库才复制)；
+# 每个<定制>: custom/<车型>/<定制>/config (2 份, 其中 1 份与出厂集同路径)。同主仓快照的规矩, 默认定制与出厂集
+# 逐字节一致, 不出目录。
 mk_skel() {
 	local skel="$1" id model arch board crate prefix torque customs dcustom
 	rm -rf "$skel"
@@ -143,11 +145,11 @@ mk_skel() {
 		local -a cs=()
 		IFS=',' read -r -a cs <<<"$customs"
 		for c in "${cs[@]}"; do
-			cdir="$skel/custom/$c/config"
+			[ "$c" = "$dcustom" ] && continue   # 默认定制 = 出厂集本身, 快照不出目录
+			cdir="$skel/custom/$id/$c/config"
 			mkdir -p "$cdir/shared/system" "$cdir/$id"
-			printf 'name = "custom-%s"\n' "$c" >"$cdir/shared/system/company.toml"
+			printf 'name = "custom-%s-%s"\n' "$id" "$c" >"$cdir/shared/system/company.toml"
 			printf 'custom = "%s"\n' "$c" >"$cdir/$id/${prefix}_mqtt.toml"
-			printf 'apn-%s\n' "$c" >"$skel/custom/$c/apn"
 		done
 	done < <(tsv_rows "$TSV")
 }
@@ -179,7 +181,7 @@ push_re() {
 	case "$3" in
 		prog)   printf '^push [^ ]*/artifacts/products/%s-%s/runtime/' "$1" "$2" ;;
 		fact)   printf '^push [^ ]*/products/%s-%s/config/[^ ]+ %s/config/' "$1" "$2" "$DEVICE_DIR" ;;
-		cust:*) printf '^push [^ ]*/custom/%s/config/[^ ]+ %s/config/' "${3#cust:}" "$DEVICE_DIR" ;;
+		cust:*) printf '^push [^ ]*/custom/%s/%s/config/[^ ]+ %s/config/' "$1" "${3#cust:}" "$DEVICE_DIR" ;;
 		lc)     printf '^push [^ ]*_load_charts\.toml ' ;;
 		usb)    printf '^push [^ ]*/usb/upgrade\.tar\.gz ' ;;
 		auto32) printf '^push [^ ]+ /etc/init\.d/pre_init/S10qt-app-%s%s' "$1" '$' ;;
@@ -233,7 +235,7 @@ check_push_order() {
 check_device_files() {
 	local root="$1" skel="$2" id="$3" arch="$4" custom="$5" want="$TMP/want.files" got="$TMP/got.files"
 	local fcfg="$skel/products/$id-$arch/config" ccfg="" rel="" src="" has_lib="${6:-0}" prefix="$7"
-	[ -n "$custom" ] && ccfg="$skel/custom/$custom/config"
+	[ -n "$custom" ] && ccfg="$skel/custom/$id/$custom/config"
 	( cd "$fcfg" && find . -type f | sed 's#^\./##' | sort ) >"$want"
 	if [ -n "$ccfg" ]; then
 		( cd "$ccfg" && find . -type f | sed 's#^\./##' | sort ) >>"$want"
@@ -289,24 +291,27 @@ check_autostart() {
 # deploy_and_check <用例名> <skel> <定制或空> <车型行 id model arch board crate prefix torque customs default_custom>
 #   → 跑一次出厂部署并检查推送顺序、设备端文件集与内容、自启; 返回不满足条数
 deploy_and_check() {
-	local name="$1" skel="$2" custom="$3" rc=0 bad=0 has_lib=0
+	local name="$1" skel="$2" custom="$3" rc=0 bad=0 has_lib=0 has_dir=0 eff=""
 	shift 3
-	local id="$1" arch="$3" crate="$5"
+	local id="$1" arch="$3" crate="$5" dcustom="$9"
 	local -a args=(--product "$id" --skip-verify --skip-flash --yes)
 	[ -d "$skel/products/$id-$arch/load-charts" ] && has_lib=1
+	[ -n "$custom" ] && [ -d "$skel/custom/$id/$custom" ] && has_dir=1
+	eff="$custom"; [ "$has_dir" = "1" ] || eff=""   # 没有目录的定制不产生推送
 	[ -n "$custom" ] && args+=(--custom "$custom")
 	FAKE_ADB_APP="$crate" run_fd "$name" "$skel" "${args[@]}"
 	rc=$?
 	if [ "$rc" -ne 0 ]; then
 		echo "     退出码 $rc"; show_out "$TMP/$name.out"; return 1
 	fi
-	check_push_order "$TMP/$name.adb.log" "$id" "$arch" "$custom" "$has_lib" && : || bad=$((bad + $?))
-	skel_crate="$crate" check_device_files "$skel/devroot" "$skel" "$id" "$arch" "$custom" "$has_lib" "$(tsv_field "$skel/vehicles.tsv" "$id" prefix)" && : || bad=$((bad + 1))
+	check_push_order "$TMP/$name.adb.log" "$id" "$arch" "$eff" "$has_lib" && : || bad=$((bad + $?))
+	skel_crate="$crate" check_device_files "$skel/devroot" "$skel" "$id" "$arch" "$eff" "$has_lib" "$(tsv_field "$skel/vehicles.tsv" "$id" prefix)" && : || bad=$((bad + 1))
 	check_autostart "$TMP/$name.adb.log" "$skel/devroot" "$id" "$arch" "$skel" && : || bad=$((bad + 1))
-	if [ -n "$custom" ]; then
-		if [ "$(tr -d '[:space:]' <"$skel/devroot/etc/ec200a-apn" 2>/dev/null)" != "apn-$custom" ]; then
-			bad=$((bad + 1)); echo "     APN 应写入 /etc/ec200a-apn (apn-$custom)"
-		fi
+	if [ -n "$(grep -E "^push [^ ]*/custom/" "$TMP/$name.adb.log" | grep -vE "^push [^ ]*/custom/$id/")" ]; then
+		bad=$((bad + 1)); echo "     定制只应推 custom/$id/ 下的文件"
+	fi
+	if [ "$has_dir" = "0" ] && [ "$custom" = "$dcustom" ] && ! has "$TMP/$name.out" "即出厂集默认"; then
+		bad=$((bad + 1)); echo "     默认定制没有目录: 应说明没有要盖的文件"
 	fi
 	return $bad
 }
@@ -340,8 +345,8 @@ c_tsv_missing() {
 	mk_skel "$skel"
 	rm "$skel/vehicles.tsv"
 	run_fd tsv-missing-list "$skel" --list
-	check_rc_nonzero $? "缺 vehicles.tsv: --list 退出非 0"
-	has "$TMP/tsv-missing-list.out" "vehicles.tsv" && pass "缺 vehicles.tsv: 报错指出清单路径" || { fail "缺 vehicles.tsv: 报错未指出清单路径"; show_out "$TMP/tsv-missing-list.out"; }
+	check_rc 1 $? "缺 vehicles.tsv: --list 退出 1"
+	has "$TMP/tsv-missing-list.out" "缺少产品清单" && has "$TMP/tsv-missing-list.out" "vehicles.tsv" && pass "缺 vehicles.tsv: 报错「缺少产品清单」并指出清单路径" || { fail "缺 vehicles.tsv: 报错应指出清单路径"; show_out "$TMP/tsv-missing-list.out"; }
 	run_fd tsv-missing-run "$skel" --product folding --dry-run --skip-verify --skip-flash --yes
 	check_rc_nonzero $? "缺 vehicles.tsv: --dry-run 退出非 0"
 	run_fd tsv-missing-help "$skel" --help
@@ -403,11 +408,58 @@ c_bad_custom() {
 c_custom_dir_missing() {
 	local skel="$TMP/skel-custom-dir-missing"
 	mk_skel "$skel"
-	rm -rf "$skel/custom/cust-a"
-	run_fd custom-dir-missing "$skel" --product truckcrane --custom cust-a --skip-verify --skip-flash --yes
-	check_rc 3 $? "选了定制但缺 custom/<定制> 目录: 退出码 3 (部署失败)"
-	has "$TMP/custom-dir-missing.out" "custom/cust-a" && pass "缺 custom 目录: 报错指出目录" || fail "缺 custom 目录: 报错未指出目录"
-	check "缺 custom 目录: 先失败, 未擦除也未推送设备" test '!' -s "$TMP/custom-dir-missing.adb.log"
+	rm -rf "$skel/custom/truckcrane/standard"   # 非默认定制: 清单里有, 快照没出目录
+	run_fd custom-dir-missing "$skel" --product truckcrane --custom standard --skip-verify --skip-flash --yes
+	check_rc 3 $? "选了非默认定制但缺 custom/<车型>/<定制> 目录: 退出码 3 (部署失败)"
+	has "$TMP/custom-dir-missing.out" "custom/truckcrane/standard" && pass "缺定制目录: 报错指出目录" || fail "缺定制目录: 报错未指出目录"
+	check "缺定制目录: 先失败, 未擦除也未推送设备" test '!' -s "$TMP/custom-dir-missing.adb.log"
+}
+
+# 主仓快照对与出厂集默认逐字节一致的定制不出目录 (git 存不了空目录): 默认定制没有目录 = 没有要盖的文件, 照常部署
+c_custom_default_nodir() {
+	local skel="$TMP/skel-custom-default-nodir"
+	mk_skel "$skel"
+	[ -d "$skel/custom/truckcrane/cust-a" ] && { fail "夹具里 truckcrane 的默认定制 cust-a 不应出目录 (与出厂集一致)"; return; }
+	FAKE_ADB_APP=qt-app-truckcrane run_fd default-nodir "$skel" --product truckcrane --custom cust-a --skip-verify --skip-flash --yes
+	check_rc 0 $? "默认定制没有目录 (truckcrane --custom cust-a): 出厂部署照常退出 0"
+	has "$TMP/default-nodir.out" "即出厂集默认" && pass "默认定制没有目录: 说明没有要盖的文件" || { fail "默认定制没有目录: 未说明没有要盖的文件"; show_out "$TMP/default-nodir.out"; }
+	check "默认定制没有目录: 不推任何定制文件" test -z "$(grep -E '^push [^ ]*/custom/' "$TMP/default-nodir.adb.log")"
+}
+
+# 定制目录按车型出: grabber / newcrane / truckcrane 都有同名定制, 部署 grabber 时只能上 custom/grabber/ 里那一份
+c_custom_per_vehicle() {
+	local skel="$TMP/skel-custom-per-vehicle" f="" cfg="$DEVICE_DIR/config" other=""
+	mk_skel "$skel"
+	[ -d "$skel/custom/grabber/cust-a" ] && [ -d "$skel/custom/newcrane/cust-a" ] && [ -d "$skel/custom/truckcrane/standard" ] || { fail "夹具应给多个车型出同名定制目录"; return; }
+	if deploy_and_check per-vehicle "$skel" cust-a grabber GR-1 arm64 rk3568-s962 qt-app-grabber grabber 0 standard,cust-a standard; then
+		pass "grabber --custom cust-a: 同名定制只上 custom/grabber/cust-a/ 的文件, 出厂集之后盖上"
+	else
+		fail "grabber --custom cust-a: 按车型定制目录的出厂部署检查不过"
+	fi
+	f="$skel/devroot$cfg/grabber/grabber_mqtt.toml"
+	if [ -f "$f" ] && has "$f" 'custom = "cust-a"'; then pass "设备端本车型定制文件带定制值"; else fail "设备端 grabber/grabber_mqtt.toml 应为定制值"; fi
+	other="$(cd "$skel/devroot$cfg" && find . -type f \( -name 'new_crane_mqtt.toml' -o -name 'truck_crane_mqtt.toml' -o -name 'folding_mqtt.toml' \) | sed 's#^\./##')"
+	[ -z "$other" ] && pass "设备端没有别的车型的同名定制文件" || fail "别的车型的定制文件上了设备: $other"
+}
+
+# 仓库自带的 vehicles.tsv (主仓工具生成, 出厂快照时覆盖): 真脚本 --list 能读, 与清单行序一致, 制品目录都在清单里
+c_repo_tsv() {
+	local tsv="$RELEASE_ROOT/vehicles.tsv" want="" got="" d="" bad="" nf=""
+	[ "$FD_SCRIPT" = "$RELEASE_ROOT/deploy/factory-deploy.sh" ] || return 0   # 换脚本对照时不查仓库清单
+	[ -f "$tsv" ] || { fail "发布仓根应带一份 vehicles.tsv: $tsv"; return; }
+	got="$(cd "$RELEASE_ROOT" && bash "$FD_SCRIPT" --list 2>"$TMP/repo-tsv.err")"
+	check_rc 0 $? "仓库自带的 vehicles.tsv: 真脚本 --list 退出码" || show_out "$TMP/repo-tsv.err"
+	want="$(tail -n +2 "$tsv" | cut -f1 | tr '\n' ' ')"; want="${want% }"
+	got="$(tr '\n' ' ' <<<"$got")"; got="${got% }"
+	[ "$got" = "$want" ] && pass "--list = vehicles.tsv 的 id 列 ($got)" || fail "--list 应为 '$want', 实际 '$got'"
+	for d in "$RELEASE_ROOT"/products/*/; do
+		d="${d%/}"; d="${d##*/}"
+		tail -n +2 "$tsv" | awk -F'\t' '{ print $1 "-" $3 }' | grep -qxF -- "$d" || bad="$bad $d"
+	done
+	[ -z "$bad" ] && pass "发布仓 products/ 下的车型都在清单里" || fail "发布仓有制品目录但清单缺车型:$bad"
+	# 行格式: 只有 LF, 每行 9 列
+	nf="$(awk -F'\t' '{ print NF }' "$tsv" | sort -u | tr '\n' ' ')"
+	if ! grep -q "$(printf '\r')" "$tsv" && [ "$nf" = "9 " ]; then pass "vehicles.tsv 无 CR、每行 9 列"; else fail "vehicles.tsv 应无 CR 且每行 9 列 (列数: $nf)"; fi
 }
 
 # shared-*: 新旧脚本都应满足的行为 (等价性对照用 FD_SCRIPT / FD_DEVICE_DIR 换脚本)
@@ -425,7 +477,7 @@ c_shared_push() {
 		IFS=',' read -r -a cs <<<"$customs"
 		for c in "${cs[@]}"; do
 			if deploy_and_check "push-$id-$c" "$skel" "$c" "$id" "$model" "$arch" "$board" "$crate" "$prefix" "$torque" "$customs" "$dcustom"; then
-				pass "$id --custom $c: 定制在出厂集之后盖上, 同路径文件带定制值, APN 已写"
+				pass "$id --custom $c: 定制在出厂集之后盖上 (默认定制没有目录则不盖), 同路径文件带定制值, 只推 custom/$id/ 下的文件"
 			else
 				fail "$id --custom $c 的出厂部署检查不过"
 			fi
@@ -553,6 +605,9 @@ CASES=(
 	"bad-product:c_bad_product"
 	"bad-custom:c_bad_custom"
 	"custom-dir-missing:c_custom_dir_missing"
+	"custom-default-nodir:c_custom_default_nodir"
+	"custom-per-vehicle:c_custom_per_vehicle"
+	"repo-tsv:c_repo_tsv"
 	"shared-push:c_shared_push"
 	"shared-dry-run:c_shared_dry_run"
 	"torque:c_torque"
