@@ -1,0 +1,125 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          qt-app-<product>
+# Required-Start:
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Qt Rust Crane Application (ARM32 linuxfb, pre_init early start)
+### END INIT INFO
+
+# ARM32 (RK3506, linuxfb/DRM) 开机自启动脚本 (pre_init 早期启动版)，各车型共用一份。
+#
+# 产品由安装名决定: deploy/factory-deploy.sh 把本文件按
+#   /etc/init.d/pre_init/S10qt-app-<product>
+# 落盘 (init 只认 S?? 文件名前缀，安装名不能变)；rcS.early 以 `$i start` 直接执行 (非 source)，
+# 故 $0 就是完整安装路径，本文件据此取产品。手工直接调用时可改用 PRODUCT=<产品> 指定。
+# 车型清单在发布仓 vehicles.tsv，设备上没有，所以这里不列产品名，只认安装名里的产品段。
+#
+# 与 LVGL demo 同级的 pre_init/S10 位置，在挂载/网络/udev 之前启动
+# 注意: pre_init 阶段 /userdata 尚未挂载 (S00mountall 在主 rcS 才执行)，
+#       而 /data 是指向 /userdata 的 symlink，因此本脚本先自行挂载。
+#
+# 环境变量内联自主仓 Makefile 各产品的 run 目标 (制品里不含设备 run.sh)。
+#
+# 安装: sudo ./deploy/factory-deploy.sh --product <产品>   (落盘 /etc/init.d/pre_init/S10qt-app-<产品>)
+
+[ -z "$1" ] && set -- start
+
+# ---- 产品: 显式 PRODUCT 优先，否则取安装名 S10qt-app-<product> ----
+if [ -z "${PRODUCT:-}" ]; then
+    # 安装名必须是 S10qt-app-<product> (带不带 pre_init- 前缀都认); 名字里没有产品段就不猜, 报错
+    PRODUCT="${0##*/}"
+    case "$PRODUCT" in
+        pre_init-S10qt-app-*): ;;
+        S10qt-app-*): ;;
+        *) PRODUCT="" ;;
+    esac
+    PRODUCT="${PRODUCT#pre_init-S10qt-app-}"
+    PRODUCT="${PRODUCT#S10qt-app-}"
+fi
+case "$PRODUCT" in
+'' | *[!A-Za-z0-9_-]*)
+    echo "Error: cannot derive product from install name '$0' (PRODUCT='${PRODUCT:-}'); install as /etc/init.d/pre_init/S10qt-app-<product>, or call with PRODUCT=<product>" >&2
+    echo "Usage: PRODUCT=<product> $0 {start|stop|restart|status}" >&2
+    exit 1
+    ;;
+esac
+# 产品名存入 PROD 并 unset PRODUCT: 避免手工以 PRODUCT= 调用时把内部变量带进应用进程环境
+PROD="$PRODUCT"
+unset PRODUCT
+
+APP_DIR="/data/local/tmp/qt-rust-demo"
+APP_NAME="qt-app-$PROD"
+APP_BIN="$APP_DIR/$APP_NAME"
+# 日志名沿用各车型历史名 (truckcrane / lorrycrane 的设备日志名带下划线，loader 用 startup.log)；
+# 清单里的新车型用 <产品>_run.log。
+LOG_FILE="$APP_DIR/${PROD}_run.log"
+[ "$PROD" = truckcrane ] && LOG_FILE="$APP_DIR/truck_crane_run.log"
+[ "$PROD" = lorrycrane ] && LOG_FILE="$APP_DIR/lorry_crane_run.log"
+[ "$PROD" = loader ] && LOG_FILE="$APP_DIR/startup.log"
+
+case "$1" in
+start)
+    # 已在运行则跳过
+    if pidof "$APP_NAME" >/dev/null 2>&1; then
+        echo "$APP_NAME already running"
+        exit 0
+    fi
+
+    # pre_init 阶段 /userdata 未挂载，先挂载 (后续 S00mountall 的 mount -a 会跳过已挂载项)
+    if ! grep -q ' /userdata ' /proc/mounts; then
+        mount /userdata 2>/dev/null || mount -t ext4 PARTLABEL=userdata /userdata
+    fi
+
+    echo "Starting $APP_NAME (linuxfb, pre_init)..."
+
+    if [ ! -x "$APP_BIN" ]; then
+        echo "Error: $APP_NAME not found or not executable at $APP_BIN"
+        exit 1
+    fi
+
+    # linuxfb/DRM/QML 环境变量 (与主仓 Makefile 各产品 run 目标保持一致)
+    export LD_LIBRARY_PATH="$APP_DIR/lib:$LD_LIBRARY_PATH"
+    export QT_PLUGIN_PATH="$APP_DIR/plugins"
+    export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_DIR/plugins"
+    export QT_QPA_PLATFORM="linuxfb:fb=/dev/fb0"
+    export QT_QPA_FB_DRM=1
+    export QML2_IMPORT_PATH="$APP_DIR/qml_modules"
+    # loader 的 run 目标另设字体目录 (与 Makefile run-loader 保持一致)
+    [ "$PROD" = loader ] && export QT_QPA_FONTDIR="$APP_DIR/fonts"
+
+    cd "$APP_DIR" || exit 1
+    nohup "$APP_BIN" > "$LOG_FILE" 2>&1 &
+    echo "$APP_NAME started (PID: $!)"
+    ;;
+
+stop)
+    echo "Stopping $APP_NAME..."
+    killall "$APP_NAME" 2>/dev/null || true
+    echo "$APP_NAME stopped"
+    ;;
+
+restart)
+    # 显式带 PRODUCT: 手工以 PRODUCT=<产品> 调用时，子进程不靠安装名也能取对产品
+    PRODUCT="$PROD" "$0" stop
+    sleep 1
+    PRODUCT="$PROD" "$0" start
+    ;;
+
+status)
+    if pidof "$APP_NAME" >/dev/null 2>&1; then
+        echo "$APP_NAME is running (PID: $(pidof "$APP_NAME"))"
+    else
+        echo "$APP_NAME is not running"
+        exit 1
+    fi
+    ;;
+
+*)
+    echo "Usage: $0 {start|stop|restart|status}"
+    exit 1
+    ;;
+esac
+
+exit 0
