@@ -4,14 +4,16 @@
     factory-deploy.ps1 — Windows 出厂部署（只支持 factory 流程）
 
 .DESCRIPTION
-    七步流程（与交付流程图一致）：
+    九步流程（与交付流程图一致；车型只读发布仓根 vehicles.tsv，那是唯一产品来源）：
       1 校验制品 (sha256)
-      2 选产品 + 板型
+      2 选车型 + 板型
       3 校验 md5 + 烧录固件（默认按 manifest.toml 的 [flash] strategy）
       4 出厂擦除
-      5 推产品文件（运行时 + 出厂配置 + 最小 USB 包）
-      6 覆盖 custom（公司 / APN / MQTT）
-      7 装自启 + 冷启动验收
+      5 推程序（运行时 + 可执行 + 最小 USB 包）
+      6 推出厂集（products/<车型>-<架构>/config/**）
+      7 盖上定制（custom/<定制>/config/**；-Custom 须在该车型清单 customs 里）
+      8 推载荷表（仅清单 torque = 1 且带载荷表库的车型）
+      9 装自启 + 冷启动验收
          - ARM32 会先禁用出厂固件的 pre_init/S10lv_demo（它抢 DRM master 和 CMA，
            导致 Qt app 起得来但屏幕停在 LVGL demo/开机 logo），再装 S10qt-app-*
          - shell 脚本推送时统一转 LF（CRLF 会导致 shebang 失效）
@@ -36,10 +38,10 @@
       - 非交互/无参仍报错；显式带参数但缺 -Product 仍报错
 
 .PARAMETER Product
-    folding | loader | grabber | truckcrane | reachstacker | tripulley | excavator | lorrycrane
+    车型 id (发布仓根 vehicles.tsv 的 id 列; 如 folding / truckcrane / lorrycrane; 清单是唯一产品来源)
 
 .PARAMETER Custom
-    custom/ 下的客户代号目录名（可选）
+    车型定制名 (可选; 须在 vehicles.tsv 该车型 customs 列里; 盖上 custom/<定制>/config/**)
 
 .PARAMETER SkipFlash
     跳过烧录（设备已烧好固件时用）
@@ -61,14 +63,14 @@
     列出板型的 boot 变体清单（不烧录，可只带 -Product 或单独使用）
 
 .PARAMETER LoadCharts
-    仅 truckcrane / lorrycrane: 要生成的载荷表工况代号（逗号分隔，如
+    仅力矩车型（vehicles.tsv torque = 1）且发布仓带载荷表库的车型: 要生成的载荷表工况代号（逗号分隔，如
     urv505wk-cnf-standard,sany-spc100-front）。显式传入时校验空/未知/重复/路径穿越并报错；
     生成 <prefix>_load_charts.toml（[[tables]] 按 key 字典序）与
-    <prefix>_working_condition.toml（selected_key = 传入顺序第一项）；prefix 按产品为 truck_crane / lorry_crane。
+    <prefix>_working_condition.toml（selected_key = 传入顺序第一项）；prefix 取清单 prefix 列。
     不传时交互终端且未 -Yes 弹编号菜单（回车=清单 default），非交互或 -Yes 取 default。
 
 .PARAMETER ListLoadCharts
-    仅 truckcrane / lorrycrane: 只读列出载荷表库可选工况（不要求设备/制品/adb），退出 0
+    只读列出载荷表库可选工况（不要求设备/制品/adb），退出 0；不带 -Product 时列出所有带载荷表库的力矩车型
 
 .PARAMETER FlashWaitSec
     自动等待板子进入 maskrom/loader 的超时（秒，默认 180）
@@ -111,7 +113,6 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
-    [ValidateSet('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane')]
     [string]$Product,
 
     [string]$Custom = '',
@@ -121,7 +122,6 @@ param(
     [switch]$Yes,
     [switch]$List,
 
-    [ValidateSet('auto', 'partition', 'update')]
     [string]$FlashStrategy = 'auto',
     [string]$Boot = '',
     [switch]$ListBoot,
@@ -141,8 +141,58 @@ $RepoRoot   = Split-Path -Parent $ScriptDir
 $Artifacts  = Join-Path $RepoRoot 'artifacts'
 $DeviceDir  = '/data/local/tmp/qt-rust-demo'
 
+# ---- 车型清单 (vehicles.tsv: 发布仓唯一产品来源, 制表符分隔, 带表头) ----
+#   id  model  arch  board  crate  prefix  torque  customs  default_custom
+$VehiclesTsv = Join-Path $RepoRoot 'vehicles.tsv'
+$VehiclesExpect = @('id', 'model', 'arch', 'board', 'crate', 'prefix', 'torque', 'customs', 'default_custom')
+
+function Read-VehiclesTsv {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "找不到车型清单: $Path (发布仓需要主仓出厂快照产出的 vehicles.tsv)" }
+    $rows = @(Import-Csv -LiteralPath $Path -Delimiter "`t" -Encoding UTF8)
+    if ($rows.Count -eq 0) { throw "车型清单为空: $Path" }
+    $header = @($rows[0].PSObject.Properties.Name)
+    if (($header -join ',') -ne ($VehiclesExpect -join ',')) {
+        throw "产品清单表头不符: $Path（应为制表符分隔的 $($VehiclesExpect -join ' ')）"
+    }
+    $map = [ordered]@{}
+    foreach ($r in $rows) {
+        $id = ("$($r.id)").Trim()
+        if (-not $id -or $id -notmatch '^[A-Za-z0-9_-]+$') { throw "产品清单车型 id 非法: '$id' ($Path)" }
+        if ($map.Contains($id)) { throw "产品清单车型重复: $id ($Path)" }
+        $arch = ("$($r.arch)").Trim()
+        if ($arch -ne 'arm32' -and $arch -ne 'arm64') { throw "产品清单车型 $id 的 arch 非法: '$arch' (应为 arm32|arm64)" }
+        $torque = ("$($r.torque)").Trim()
+        if ($torque -ne '0' -and $torque -ne '1') { throw "产品清单车型 $id 的 torque 非法: '$torque' (应为 0|1)" }
+        $customs = @(("$($r.customs)").Trim() -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if (-not ($customs -contains 'standard')) { throw "产品清单车型 $id 的 customs 至少应含 standard: '$($r.customs)'" }
+        $defCustom = ("$($r.default_custom)").Trim()
+        if (-not ($customs -contains $defCustom)) { throw "产品清单车型 $id 的 default_custom '$defCustom' 不在 customs 里" }
+        $board = ("$($r.board)").Trim()
+        $crate = ("$($r.crate)").Trim()
+        $prefix = ("$($r.prefix)").Trim()
+        if (-not $board -or -not $crate -or -not $prefix) { throw "产品清单车型 $id 缺 board/crate/prefix" }
+        $map[$id] = @{
+            Id = $id; Model = ("$($r.model)").Trim(); Arch = $arch; Board = $board; Crate = $crate
+            Prefix = $prefix; Torque = ($torque -eq '1'); Customs = $customs; DefaultCustom = $defCustom
+        }
+    }
+    return $map
+}
+
+$Vehicles = Read-VehiclesTsv -Path $VehiclesTsv
+$VehicleIds = @($Vehicles.Keys)
+
+function Test-LoadChartsVehicle {
+    param([string]$VehicleId)
+    if (-not $Vehicles.Contains($VehicleId)) { return $false }
+    if (-not $Vehicles[$VehicleId].Torque) { return $false }
+    $lib = Join-Path $RepoRoot ("products\" + $VehicleId + "-" + $Vehicles[$VehicleId].Arch + "\load-charts")
+    return (Test-Path -LiteralPath (Join-Path $lib 'load-charts.toml') -PathType Leaf)
+}
+
 if ($List) {
-    'folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane' | ForEach-Object { $_ }
+    $VehicleIds | ForEach-Object { $_ }
     exit 0
 }
 
@@ -155,26 +205,25 @@ if ($PSBoundParameters.Count -eq 0) {
     }
 }
 
-if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts -and -not $noArgInteractive) { throw "必须指定 -Product <folding|loader|grabber|truckcrane|reachstacker|tripulley|excavator|lorrycrane>" }
-
-# ---- 产品表 ----
-$Products = @{
-    folding      = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-folding' }
-    loader       = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-loader' }
-    grabber      = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-grabber' }
-    truckcrane   = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-truckcrane' }
-    reachstacker = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-reachstacker' }
-    tripulley    = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-tripulley' }
-    excavator    = @{ Arch = 'arm64'; Board = 'rk3568-s962';  Crate = 'qt-app-excavator' }
-    lorrycrane   = @{ Arch = 'arm32'; Board = 'rk3506';       Crate = 'qt-app-lorrycrane' }
+if (-not $Product -and -not $ListBoot -and -not $ListLoadCharts -and -not $noArgInteractive) { throw "必须指定 -Product <车型>（读 vehicles.tsv: $($VehicleIds -join ' | ')）" }
+if ($Product -and -not $Vehicles.Contains($Product)) { throw "非法车型 '$Product'；可用见 vehicles.tsv: $($VehicleIds -join ' ')" }
+if ($FlashStrategy -ne 'auto' -and $FlashStrategy -ne 'partition' -and $FlashStrategy -ne 'update') {
+    throw "非法 -FlashStrategy '$FlashStrategy'（只能是 auto | partition | update）"
+}
+if ($Product -and $Custom -and -not ($Vehicles[$Product].Customs -contains $Custom)) {
+    throw "非法 -Custom '$Custom'：不在车型 $Product 的定制清单 customs 里（可选: $($Vehicles[$Product].Customs -join ', ')）"
 }
 
 $loadChartsExplicit = $PSBoundParameters.ContainsKey('LoadCharts')
-if (($loadChartsExplicit -or $ListLoadCharts) -and $Product -and $Product -ne 'truckcrane' -and $Product -ne 'lorrycrane') {
-    throw "-LoadCharts / -ListLoadCharts 仅支持 truckcrane / lorrycrane（当前 -Product $Product）"
+if (($loadChartsExplicit -or $ListLoadCharts) -and $Product) {
+    if (-not $Vehicles[$Product].Torque) {
+        throw "-LoadCharts / -ListLoadCharts 仅支持力矩车型（vehicles.tsv torque = 1），当前 -Product $Product"
+    }
+    if ($loadChartsExplicit -and -not (Test-LoadChartsVehicle $Product)) {
+        throw "车型 $Product 没有载荷表库: products\$Product-$($Vehicles[$Product].Arch)\load-charts\load-charts.toml"
+    }
 }
-$loadChartsProduct = if ($Product) { $Product } else { 'truckcrane' }
-$script:LoadChartsDir = Join-Path $RepoRoot "products\$loadChartsProduct-arm32\load-charts"
+$script:LoadChartsDir = if ($Product) { Join-Path $RepoRoot ("products\" + $Product + "-" + $Vehicles[$Product].Arch + "\load-charts") } else { '' }
 # ---- boot 变体清单解析（与主仓 firmware/<board>/boot-variants.toml 同 schema）----
 function Get-TomlTopValue {
     param([string]$Path, [string]$Key)
@@ -538,13 +587,10 @@ function New-LoadChartTomlFiles {
         if (-not $Lib.Charts.ContainsKey($k)) { throw "内部错误: 未知载荷表代号 '$k'" }
     }
     if ($Keys.Count -eq 0) { throw '内部错误: 载荷表选择为空' }
-    $prodSpec = @{
-        truckcrane = @{ Prefix = 'truck_crane'; Label = '油压汽车吊' }
-        lorrycrane = @{ Prefix = 'lorry_crane'; Label = '随车吊' }
-    }
-    if (-not $prodSpec.ContainsKey($Product)) { throw "内部错误: 未知产品 '$Product'" }
-    $prefix = $prodSpec[$Product].Prefix
-    $craneLabel = $prodSpec[$Product].Label
+    if (-not $Vehicles.Contains($Product)) { throw "内部错误: 未知产品 '$Product'" }
+    # prefix 取清单 prefix 列 (去尾部下划线); 标题用 车型 + model
+    $prefix = $Vehicles[$Product].Prefix.TrimEnd('_')
+    $craneLabel = ("$Product $($Vehicles[$Product].Model)").Trim()
     $selectedKey = $Keys[0]
     $sortedKeys = @()
     foreach ($k in $Keys) { $sortedKeys += $k }
@@ -560,7 +606,7 @@ function New-LoadChartTomlFiles {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("# ${craneLabel}载荷表 (臂长 × 幅度 → 额定载荷)")
     $lines.Add('#')
-    $lines.Add("# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products\$Product-arm32\load-charts/)。")
+    $lines.Add("# 本文件由发布仓 deploy/factory-deploy.ps1 按所选工况生成 (载荷表库: products\$Product-$($Vehicles[$Product].Arch)\load-charts/)。")
     $lines.Add("# 所选工况(用户顺序): $($Keys -join ','); selected_key = $(ConvertTo-LoadChartTomlString -Text $selectedKey) (见 ${prefix}_working_condition.toml)。")
     $lines.Add('# 数值来源: 载荷表库 CSV (unit = t, 原表数值原样换算, 保留精确幅度; 各表 hook_note 见载荷表库清单)。')
     $hookWarning = $false
@@ -611,13 +657,24 @@ function New-LoadChartTomlFiles {
 }
 
 if ($ListLoadCharts) {
-    Show-TruckcraneLoadCharts -LibDir $script:LoadChartsDir
+    if ($Product) {
+        Show-TruckcraneLoadCharts -LibDir $script:LoadChartsDir
+    } else {
+        $anyLc = $false
+        foreach ($vid in $VehicleIds) {
+            if (-not (Test-LoadChartsVehicle $vid)) { continue }
+            $anyLc = $true
+            Write-Host "== $vid ($($Vehicles[$vid].Model)) =="
+            Show-TruckcraneLoadCharts -LibDir (Join-Path $RepoRoot ("products\" + $vid + "-" + $Vehicles[$vid].Arch + "\load-charts"))
+        }
+        if (-not $anyLc) { throw '没有带载荷表库的力矩车型（vehicles.tsv 里 torque = 1 且 products\<车型>-<架构>\load-charts\load-charts.toml 存在）' }
+    }
     exit 0
 }
 
 if ($ListBoot) {
     $boardsToList = @()
-    if ($Product) { $boardsToList += $Products[$Product].Board }
+    if ($Product) { $boardsToList += $Vehicles[$Product].Board }
     else {
         Get-ChildItem -Path (Join-Path $RepoRoot 'flash') -Directory | ForEach-Object {
             if (Test-Path (Join-Path $_.FullName 'boot-variants.toml')) { $boardsToList += $_.Name }
@@ -664,24 +721,25 @@ function Ask-GuideYesNo {
 
 function Show-InteractiveGuide {
     Write-Host '==================== 发布仓部署引导 (factory-deploy) ===================='
-    Write-Host '请选择产品（输入编号 1-8 或产品名；输入 q 取消）:'
-    $guideProducts = @('folding', 'loader', 'grabber', 'truckcrane', 'reachstacker', 'tripulley', 'excavator', 'lorrycrane')
+    Write-Host "产品清单: $VehiclesTsv"
+    Write-Host "请选择车型（输入编号 1-$($VehicleIds.Count) 或车型名；输入 q 取消）:"
+    $guideProducts = @($VehicleIds)
     for ($gi = 0; $gi -lt $guideProducts.Count; $gi++) {
         $gp = $guideProducts[$gi]
-        $gpInfo = $Products[$gp]
+        $gpInfo = $Vehicles[$gp]
         Write-Host ("  {0}) {1,-12} ({2} / {3}, crate {4})" -f ($gi + 1), $gp, $gpInfo.Arch, $gpInfo.Board, $gpInfo.Crate)
     }
     $gProduct = ''
     while (-not $gProduct) {
-        $choice = Read-GuideLine -Prompt '请选择产品 [1-8 或产品名]: '
+        $choice = Read-GuideLine -Prompt "请选择车型 [1-$($guideProducts.Count) 或车型名]: "
         if ($choice -match '^[0-9]+$') {
             $n = [int]$choice
             if ($n -ge 1 -and $n -le $guideProducts.Count) { $gProduct = $guideProducts[$n - 1]; break }
         }
         if ($guideProducts -contains $choice) { $gProduct = $choice; break }
-        Write-Host ("无效选择，请重新输入编号 1-8 或产品名（{0}）。" -f ($guideProducts -join ' '))
+        Write-Host ("无效选择，请重新输入编号 1-{0} 或车型名（{1}）。" -f $guideProducts.Count, ($guideProducts -join ' '))
     }
-    $gInfo = $Products[$gProduct]
+    $gInfo = $Vehicles[$gProduct]
     $gArch = $gInfo.Arch
     $gBoard = $gInfo.Board
     $gCrate = $gInfo.Crate
@@ -690,7 +748,15 @@ function Show-InteractiveGuide {
 
     Write-Host ''
     Write-Host '---- 补部署参数（直接回车用默认；输入 q 取消）----'
-    $gCustom = Read-GuideLine -Prompt 'CUSTOM（可选，公司/APN/MQTT 覆盖代号，对应 custom/<代号>；空=不覆盖）: '
+    $gCustom = ''
+    $gCustomValid = @($gInfo.Customs)
+    $gCustomDefault = $gInfo.DefaultCustom
+    while ($true) {
+        $gCustom = Read-GuideLine -Prompt ("CUSTOM（可选，该车型定制之一: {0}，对应 custom/<定制>；空=不盖定制，出厂集已是默认定制 {1}）: " -f ($gCustomValid -join ', '), $gCustomDefault)
+        if (-not $gCustom) { break }
+        if ($gCustomValid -contains $gCustom) { break }
+        Write-Host ("无效 CUSTOM='{0}'：不在车型 {1} 的 customs 里（可选: {2}）。" -f $gCustom, $gProduct, ($gCustomValid -join ', '))
+    }
 
     $gBoot = ''
     $gBootSupported = $false
@@ -724,9 +790,9 @@ function Show-InteractiveGuide {
     $gLoadChartsSupported = $false
     $gLoadChartsDefault = ''
     $gLoadChartsKeys = ''
-    if ($gProduct -eq 'truckcrane' -or $gProduct -eq 'lorrycrane') {
+    if ($gInfo.Torque -and (Test-LoadChartsVehicle $gProduct)) {
         $gLoadChartsSupported = $true
-        $lcDir = Join-Path $RepoRoot "products\$gProduct-arm32\load-charts"
+        $lcDir = Join-Path $RepoRoot ("products\$gProduct-$($gInfo.Arch)\load-charts")
         $lcFile = Join-Path $lcDir 'load-charts.toml'
         if (Test-Path -Path $lcFile) {
             $lcLines = @(Get-Content -Path $lcFile)
@@ -749,6 +815,8 @@ function Show-InteractiveGuide {
         $lcKeysLabel = if ($gLoadChartsKeys) { $gLoadChartsKeys } else { '无' }
         $lcDefaultLabel = if ($gLoadChartsDefault) { $gLoadChartsDefault } else { '无' }
         $gLoadCharts = Read-GuideLine -Prompt ("LOAD_CHARTS（可选，逗号分隔代号；可用: {0}；库默认: {1}；空=库默认）: " -f $lcKeysLabel, $lcDefaultLabel)
+    } elseif ($gInfo.Torque) {
+        Write-Host "车型 $gProduct 是力矩车型，但发布仓没有载荷表库 (products\$gProduct-$($gInfo.Arch)\load-charts)：出厂部署不生成载荷表，须手工拷贝。"
     }
 
     $gSkipFlash = Ask-GuideYesNo -Prompt 'SKIP_FLASH=1? [y/N]（跳过烧录固件；默认 N）: '
@@ -831,7 +899,7 @@ function Show-InteractiveGuide {
     Write-Host '==================== 本次计划 + 注意事项 ===================='
     Write-Host "产品: $gProduct"
     Write-Host "架构/板型/crate: $gArch / $gBoard / $gCrate"
-    Write-Host '部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推产品文件 → 覆盖 custom → 推载荷表(仅 truckcrane/lorrycrane) → 装自启 + 冷启动验收'
+    Write-Host '部署动作: 出厂部署 (factory-deploy): 校验制品 → 可选烧录固件 → 出厂擦除 → 推程序 → 推出厂集 → 盖上定制 → 推载荷表(带库的力矩车型) → 装自启 + 冷启动验收'
     Write-Host '执行流程: 普通部署会先做制品校验（-AutoSync 可自动同步）；确认后按原流程执行 factory-deploy.ps1'
     Write-Host "等价命令 (PowerShell): $psEquiv"
     Write-Host "等价命令 (make): $makeEquiv"
@@ -843,7 +911,7 @@ function Show-InteractiveGuide {
         Write-Host '序列号 (SERIAL→ANDROID_SERIAL): 未指定（未检测到 adb 设备；确认执行时再连接 adb 设备）'
     }
     Write-Host '参数当前值与默认值:'
-    if ($gCustom) { Write-Host "  - Custom: $gCustom（默认: 空=不覆盖；指定时用 custom\$gCustom 覆盖公司/APN/MQTT）" } else { Write-Host '  - Custom: （空）（默认: 空=不覆盖；指定时用 custom/<代号> 覆盖公司/APN/MQTT）' }
+    if ($gCustom) { Write-Host "  - Custom: $gCustom（默认: 空=不盖定制；指定时用 custom\$gCustom\config\** 盖上出厂集）" } else { Write-Host "  - Custom: （空；出厂集已是默认定制 $gCustomDefault）（默认: 空=不盖定制；指定时用 custom/<定制>/config/** 盖上出厂集）" }
     if ($gBootSupported) {
         if ($gBoot) { Write-Host "  - Boot: $gBoot（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" } else { Write-Host "  - Boot: （空，使用清单 default $gBootDefault）（默认: flash\$gBoard\boot-variants.toml 的 default=$gBootDefault；空=默认；仅 ARM32 有 boot-variants 的产品）" }
     } else {
@@ -851,9 +919,9 @@ function Show-InteractiveGuide {
     }
     Write-Host "  - FlashStrategy: $gStrategy（默认 auto：ARM32 默认 partition / ARM64 默认 update）"
     if ($gLoadChartsSupported) {
-        if ($gLoadCharts) { Write-Host "  - LoadCharts: $gLoadCharts（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane/lorrycrane）" } else { Write-Host "  - LoadCharts: （空，使用库默认 $gLoadChartsDefault）（默认: 库 default；空=库默认；逗号分隔代号；仅 truckcrane/lorrycrane）" }
+        if ($gLoadCharts) { Write-Host "  - LoadCharts: $gLoadCharts（默认: 库 default；空=库默认；逗号分隔代号；仅带载荷表库的力矩车型）" } else { Write-Host "  - LoadCharts: （空，使用库默认 $gLoadChartsDefault）（默认: 库 default；空=库默认；逗号分隔代号；仅带载荷表库的力矩车型）" }
     } else {
-        Write-Host '  - LoadCharts: 不适用（仅 truckcrane/lorrycrane）'
+        Write-Host '  - LoadCharts: 不适用（仅 vehicles.tsv torque = 1 且带载荷表库的力矩车型）'
     }
     $sfLabel = if ($gSkipFlash) { 1 } else { 0 }
     $svLabel = if ($gSkipVerify) { 1 } else { 0 }
@@ -862,25 +930,25 @@ function Show-InteractiveGuide {
     Write-Host "  - SkipVerify: $svLabel（默认 N/0=校验制品 sha256；1=跳过校验）"
     Write-Host "  - DryRun: $drLabel（默认 N/0=真实执行；1=只打印计划不改设备）"
     Write-Host '现场配置/标定: 出厂部署先出厂擦除再推出厂配置，现场配置/标定会被清空'
-    if ($gProduct -eq 'truckcrane' -or $gProduct -eq 'lorrycrane') {
+    if ($gLoadChartsSupported) {
         $lcNow = if ($gLoadCharts) { $gLoadCharts } else { "库默认 $gLoadChartsDefault" }
         Write-Host "  $gProduct 载荷表按 LOAD_CHARTS 选择（当前: $lcNow）；旧工况/载荷表会被擦除并替换为所选库表"
     }
     Write-Host ' 普通 make deploy 不会跳过 deploy/lib/sync.sh 的制品校验（除非显式 SKIP_SYNC=1 或 SKIP_VERIFY=1）'
     Write-Host '可选项（仅该产品支持的）:'
-    Write-Host '  - Custom=<代号>（可选，公司/APN/MQTT 覆盖，对应 custom/<代号>）'
+    Write-Host '  - Custom=<定制>（可选，须在该车型清单 customs 里；出厂集之后盖上 custom/<定制>/config/**）'
     if ($gBootSupported) { Write-Host "  - Boot=<变体名>（仅 ARM32 有 boot-variants 的产品；可用: $gBootAvailable；默认 $gBootDefault）" }
     Write-Host '  - FlashStrategy=auto|partition|update（默认 auto：ARM32 默认 partition / ARM64 默认 update）'
-    if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（仅 truckcrane/lorrycrane；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
+    if ($gLoadChartsSupported) { Write-Host "  - LoadCharts=<k1,k2>（力矩车型且带载荷表库；可用: $gLoadChartsKeys；库默认: $gLoadChartsDefault）" }
     Write-Host '  - SkipFlash / SkipVerify / DryRun（开关，默认关）'
     Write-Host '  - Yes（非交互确认，等价 --yes / YES=1）'
     Write-Host '  - SERIAL=<序列号>（多台设备时指定；作为 ANDROID_SERIAL 传给 adb）'
     Write-Host '注意事项:'
     Write-Host '  - ⚠ 破坏性操作：出厂擦除会清除设备上全部产品部署/自启/生产数据（现场配置/标定会被清空），并可选烧录固件；确认后还需额外输入 YES 二次确认'
     Write-Host '  - 保护说明: -Yes / YES=1 仅用于确认，不绕过任何校验与保护'
-    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、truckcrane/lorrycrane LOAD_CHARTS 工况校验、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
+    Write-Host '  - 保护说明: -Yes / YES=1 确认、多台设备 SERIAL=<序列号>、boot 变体 FIT 头/分区/md5+sha256 校验、力矩车型 LOAD_CHARTS 工况校验、定制须在该车型清单 customs 里、缺 custom/<定制> 目录在擦除设备前就失败、破坏性操作二次确认（设备身份台账 precheck/postcheck 由主仓 make 部署链负责，发布仓脚本未内置）'
     Write-Host '  - 保护说明: boot 变体 FIT 头/分区表/md5+sha256 校验（Boot 仅 ARM32 有 boot-variants 的产品支持；ARM64 无 boot-variants.toml，整包 update.img 校验 md5）'
-    Write-Host '  - 保护说明: truckcrane/lorrycrane LOAD_CHARTS 工况校验与库 sha256 校验（仅 truckcrane/lorrycrane 生效；selected_key=第一项，缺省取库默认）'
+    Write-Host '  - 保护说明: 力矩车型 LOAD_CHARTS 工况校验与库 sha256 校验（仅清单 torque = 1 且带载荷表库的车型生效；selected_key=第一项，缺省取库默认）'
     if ($gMultiDevice) {
         Write-Host "  - 多台设备必须用 SERIAL=<序列号> 指定目标设备（已选择 SERIAL=$gSerial）"
     } elseif ($gSerial) {
@@ -937,15 +1005,24 @@ if ($noArgInteractive -and -not $Product) {
     if ($LoadCharts) { $loadChartsExplicit = $true }
 }
 
-$script:LoadChartsDir = Join-Path $RepoRoot "products\$Product-arm32\load-charts"
-$p = $Products[$Product]
-$arch  = $p.Arch
-$board = $p.Board
-$crate = $p.Crate
+$veh = $Vehicles[$Product]
+$arch  = $veh.Arch
+$board = $veh.Board
+$crate = $veh.Crate
+$prefix = $veh.Prefix
+$script:LoadChartsDir = Join-Path $RepoRoot "products\$Product-$arch\load-charts"
 
 $Dest = Join-Path $RepoRoot "products\$Product-$arch"
 $Art  = Join-Path $Artifacts "products\$Product-$arch"
 $DataDir = if ($arch -eq 'arm32') { '/var/lib/qt-rust-demo' } else { '/userdata/qt-rust-demo' }
+
+# 出厂集与 custom 目录都在任何设备写操作之前检查: 缺了不白擦设备
+if (-not (Test-Path -LiteralPath (Join-Path $Dest 'config') -PathType Container)) {
+    throw "缺出厂集: $(Join-Path $Dest 'config')（发布仓需要 products\$Product-$arch\config\**，来自主仓出厂快照）"
+}
+if ($Custom -and -not (Test-Path -LiteralPath (Join-Path $RepoRoot "custom\$Custom") -PathType Container)) {
+    throw "缺少 custom 目录: $(Join-Path $RepoRoot "custom\$Custom")"
+}
 
 function Write-Step([string]$msg) { Write-Host ""; Write-Host "== $msg ==" -ForegroundColor Yellow }
 function Write-Ok([string]$msg)   { Write-Host "  OK $msg" -ForegroundColor Green }
@@ -1331,8 +1408,8 @@ $LoadChartsKeys = @()
 $LoadChartsSelectedKey = ''
 try {
 
-# ---- 载荷表工况选择与生成 (仅 truckcrane/lorrycrane; 在任何设备写操作之前) ----
-if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
+# ---- 载荷表工况选择与生成 (仅力矩车型且发布仓带载荷表库; 在任何设备写操作之前) ----
+if ($veh.Torque -and (Test-LoadChartsVehicle $Product)) {
     $lcLib = Read-LoadChartManifest -LibDir $script:LoadChartsDir
     $LoadChartsKeys = @(Read-LoadChartSelection -Lib $lcLib -Raw $LoadCharts -Explicit:$loadChartsExplicit -Yes:$Yes)
     if ($LoadChartsKeys.Count -eq 0) { throw '载荷表选择为空' }
@@ -1344,6 +1421,8 @@ if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
     Write-Host "selected_key = `"$LoadChartsSelectedKey`""
     Write-Host "生成文件: $($lcGenerated.ChartsPath)"
     Write-Host "生成文件: $($lcGenerated.WorkingConditionPath)"
+} elseif ($veh.Torque) {
+    Write-Warn2 "车型 $Product 是力矩车型，但发布仓没有载荷表库 (products\$Product-$arch\load-charts)：不生成载荷表，须手工拷贝"
 }
 
 # ---- 前置：管理员 + 工具 ----
@@ -1366,7 +1445,7 @@ if ($SkipDriver) {
 }
 
 # ---- 1 校验制品 ----
-Write-Step '[1/7] 校验制品 (sha256)'
+Write-Step '[1/9] 校验制品 (sha256)'
 if ($SkipVerify) {
     Write-Warn2 '跳过校验 (-SkipVerify)'
 } else {
@@ -1399,13 +1478,13 @@ if ($SkipVerify) {
 }
 
 # ---- 2 选产品 + 板型 ----
-Write-Step "[2/7] 产品 $Product / 板型 $board / 架构 $arch"
+Write-Step "[2/9] 产品 $Product / 板型 $board / 架构 $arch"
 $fwManifest = Join-Path $RepoRoot "flash\$board\manifest.toml"
 if (-not (Test-Path $fwManifest)) { throw "缺少固件清单 $fwManifest" }
 Write-Ok "固件清单: flash\$board\manifest.toml"
 
 # ---- 3 烧录（按 manifest strategy，全自动） ----
-Write-Step '[3/7] 校验 md5 + 烧录固件'
+Write-Step '[3/9] 校验 md5 + 烧录固件'
 if ($SkipFlash) {
     Write-Warn2 '跳过烧录 (-SkipFlash)'
 } else {
@@ -1565,7 +1644,7 @@ if ($SkipFlash) {
 }
 
 # ---- 4 出厂擦除 ----
-Write-Step '[4/7] 出厂擦除 (purge-data)'
+Write-Step '[4/9] 出厂擦除 (purge-data)'
 # 烧录后板子应已重启进系统; adb 里看不到设备 = 烧录没生效 (还停在 maskrom) 或 USB 掉了。
 # 这一关必须在擦除/推送之前过, 否则后面几步会全部"假成功"。
 if (-not $DryRun) {
@@ -1580,12 +1659,12 @@ Invoke-Adb @('shell', "rm -rf $DataDir")
 Invoke-Adb @('shell', "mkdir -p $DeviceDir $DataDir")
 Write-Ok '已清空设备部署目录与数据目录'
 
-# ---- 5 推产品文件 ----
-Write-Step '[5/7] 推产品文件 (运行时 + 出厂配置 + 最小 USB 包)'
+# ---- 5 推程序 ----
+Write-Step '[5/9] 推程序 (运行时 + 可执行 + 最小 USB 包)'
 $runtime = Join-Path $Art 'runtime'
 if (-not (Test-Path $runtime)) { throw "缺少运行时 $runtime — 先跑 sync" }
 
-Invoke-Adb @('shell', "mkdir -p $DeviceDir/lib $DeviceDir/plugins $DeviceDir/qml_modules $DeviceDir/fonts $DeviceDir/config")
+Invoke-Adb @('shell', "mkdir -p $DeviceDir/lib $DeviceDir/plugins $DeviceDir/qml_modules $DeviceDir/fonts")
 foreach ($d in 'lib', 'plugins', 'qml_modules', 'fonts') {
     $src = Join-Path $runtime $d
     if (Test-Path $src) { Invoke-Adb @('push', "$src\.", "$DeviceDir/$d/") }
@@ -1593,31 +1672,34 @@ foreach ($d in 'lib', 'plugins', 'qml_modules', 'fonts') {
 Invoke-Adb @('push', (Join-Path $runtime $crate), "$DeviceDir/$crate")
 Invoke-Adb @('shell', "chmod +x $DeviceDir/$crate")
 
-$cfgRoot = Join-Path $Dest 'config'
-if (Test-Path $cfgRoot) {
-    Get-ChildItem -Path $cfgRoot -Recurse -File | ForEach-Object {
-        $rel = $_.FullName.Substring($cfgRoot.Length + 1).Replace('\', '/')
-        $dir = ($rel -split '/')[0..(($rel -split '/').Length - 2)] -join '/'
-        if ($dir) { Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/$dir") }
-        Invoke-Adb @('shell', "rm -f $DeviceDir/config/$rel")
-        Invoke-Adb @('push', $_.FullName, "$DeviceDir/config/$rel")
-    }
-}
-
 $usbPkg = Join-Path $Art 'usb\upgrade.tar.gz'
 if (Test-Path $usbPkg) {
     Invoke-Adb @('push', $usbPkg, "$DeviceDir/upgrade.tar.gz")
     Write-Ok '最小 USB 升级包已随包落地 (upgrade.tar.gz)'
 }
-Write-Ok '产品文件推送完成'
+Write-Ok '程序推送完成'
 
-# ---- 6 覆盖 custom ----
-Write-Step '[6/7] 覆盖产品自定义 (公司 / APN / MQTT)'
+# ---- 6 推出厂集 ----
+Write-Step "[6/9] 推出厂集 (products/$Product-$arch/config/**)"
+$cfgRoot = Join-Path $Dest 'config'
+$factoryCount = 0
+Get-ChildItem -Path $cfgRoot -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($cfgRoot.Length + 1).Replace('\', '/')
+    $dir = ($rel -split '/')[0..(($rel -split '/').Length - 2)] -join '/'
+    if ($dir) { Invoke-Adb @('shell', "mkdir -p $DeviceDir/config/$dir") }
+    Invoke-Adb @('shell', "rm -f $DeviceDir/config/$rel")
+    Invoke-Adb @('push', $_.FullName, "$DeviceDir/config/$rel")
+    $factoryCount++
+}
+if ($factoryCount -eq 0) { throw "出厂集为空: $cfgRoot" }
+Write-Ok "出厂集推送完成 ($factoryCount 份)"
+
+# ---- 7 盖上定制 ----
+Write-Step '[7/9] 盖上定制 (custom/<定制>/config/**)'
 if ($Custom) {
     $customDir = Join-Path $RepoRoot "custom\$Custom"
-    if (-not (Test-Path $customDir)) { throw "缺少 custom 目录: $customDir" }
     $ccfg = Join-Path $customDir 'config'
-    if (Test-Path $ccfg) {
+    if (Test-Path -LiteralPath $ccfg -PathType Container) {
         Get-ChildItem -Path $ccfg -Recurse -File | ForEach-Object {
             $rel = $_.FullName.Substring($ccfg.Length + 1).Replace('\', '/')
             $dir = ($rel -split '/')[0..(($rel -split '/').Length - 2)] -join '/'
@@ -1627,20 +1709,23 @@ if ($Custom) {
         }
     }
     $apnFile = Join-Path $customDir 'apn'
-    if (Test-Path $apnFile) {
+    if (Test-Path -LiteralPath $apnFile) {
         $apn = (Get-Content $apnFile -Raw).Trim()
         Invoke-Adb @('shell', "echo '$apn' > /etc/ec200a-apn")
         Write-Ok "APN: $apn"
     }
-    Write-Ok "custom\$Custom 已覆盖"
+    if (-not (Test-Path -LiteralPath $ccfg -PathType Container) -and -not (Test-Path -LiteralPath $apnFile)) {
+        Write-Warn2 "custom\$Custom 里既没有 config\ 也没有 apn，设备上保持出厂集"
+    }
+    Write-Ok "custom\$Custom 已盖上出厂集"
 } else {
-    Write-Warn2 '未指定 -Custom，保持出厂默认 (公司=见 config/shared/system/company.toml, APN=mobile)'
+    Write-Warn2 "未指定 -Custom：不盖定制，保持出厂集默认 (清单 default_custom = $($Vehicles[$Product].DefaultCustom))"
 }
 
-# ---- 6b 推载荷表 (truckcrane/lorrycrane 所选工况生成的 TOML; custom 覆盖之后, 自启之前) ----
-if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
-    $lcPrefix = if ($Product -eq 'lorrycrane') { 'lorry_crane' } else { 'truck_crane' }
-    Write-Step "[6/7] 推载荷表 ($Product 所选工况 → 设备配置)"
+# ---- 8 推载荷表 (带库的力矩车型所选工况生成的 TOML; 定制之后, 自启之前) ----
+if ($LoadChartsTmp) {
+    $lcPrefix = $prefix.TrimEnd('_')
+    Write-Step "[8/9] 推载荷表 ($Product 所选工况 → 设备配置)"
     $lcChartsLocal = Join-Path $LoadChartsTmp "${lcPrefix}_load_charts.toml"
     $lcWcLocal = Join-Path $LoadChartsTmp "${lcPrefix}_working_condition.toml"
     $lcChartsRemote = "$DeviceDir/config/$Product/calibration/${lcPrefix}_load_charts.toml"
@@ -1666,15 +1751,16 @@ if ($Product -eq 'truckcrane' -or $Product -eq 'lorrycrane') {
 }
 
 # ---- 7 自启 + 验收 ----
-Write-Step '[7/7] 装自启 + 冷启动验收'
+Write-Step '[9/9] 装自启 + 冷启动验收'
 if ($arch -eq 'arm32') {
     # 出厂固件的 pre_init/S10lv_demo 会先启动厂商 LVGL demo，
     # 它抢占 DRM master 和 CMA，导致 qt app 起得来但屏幕是 demo/黑屏。
     # 改名成 K10 前缀使其不再被 rcS 执行（与 arm64 关掉 S50launcher 同理）。
     Invoke-Adb @('shell', 'if [ -f /etc/init.d/pre_init/S10lv_demo ]; then mv /etc/init.d/pre_init/S10lv_demo /etc/init.d/pre_init/K10lv_demo; fi')
     Invoke-Adb @('shell', 'p=$(pidof lv_demo); [ -n "$p" ] && kill -9 $p; true')
-    $initSrc = Join-Path $ScriptDir "device\pre_init-S10qt-app-$Product"
-    if (-not (Test-Path $initSrc)) { throw "缺少 $initSrc" }
+    # 各车型共用一份开机脚本 (产品取自安装名 S10qt-app-<车型>), 设备上的安装名不变
+    $initSrc = Join-Path $ScriptDir 'device\pre_init-S10qt-app'
+    if (-not (Test-Path -LiteralPath $initSrc)) { throw "缺少 $initSrc" }
     Push-TextFile -LocalPath $initSrc -RemotePath "/etc/init.d/pre_init/S10qt-app-$Product"
     Invoke-Adb @('shell', "chmod +x /etc/init.d/pre_init/S10qt-app-$Product")
     $ec = Join-Path $ScriptDir 'device\S98ec200a'
@@ -1683,9 +1769,16 @@ if ($arch -eq 'arm32') {
         Invoke-Adb @('shell', 'chmod +x /etc/init.d/S98ec200a')
     }
 } else {
-    $launch = Join-Path $ScriptDir "device\kiosk-launch-$Product.sh"
-    if (-not (Test-Path $launch)) { throw "缺少 $launch" }
-    Push-TextFile -LocalPath $launch -RemotePath "$DeviceDir/kiosk-launch.sh"
+    # 各车型共用一份启动脚本模板: 首行 shebang + 第 2 行 PRODUCT=<车型> + 其余原样 → 设备固定名 kiosk-launch.sh
+    $launchTmpl = Join-Path $ScriptDir 'device\kiosk-launch-arm64.sh'
+    if (-not (Test-Path -LiteralPath $launchTmpl)) { throw "缺少 $launchTmpl" }
+    $launchLines = @(Get-Content -LiteralPath $launchTmpl -Encoding UTF8)
+    if ($launchLines.Count -lt 2) { throw "启动脚本模板异常 (不足 2 行): $launchTmpl" }
+    $launchTmp = Join-Path ([IO.Path]::GetTempPath()) ("kiosk-launch-$Product-" + [guid]::NewGuid().ToString('N') + '.sh')
+    $launchBody = @($launchLines[0], "PRODUCT=$Product") + @($launchLines[1..($launchLines.Count - 1)])
+    [IO.File]::WriteAllText($launchTmp, (($launchBody -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Push-TextFile -LocalPath $launchTmp -RemotePath "$DeviceDir/kiosk-launch.sh"
+    Remove-Item -LiteralPath $launchTmp -Force -ErrorAction SilentlyContinue
     Invoke-Adb @('shell', "chmod +x $DeviceDir/kiosk-launch.sh")
     Push-TextFile -LocalPath (Join-Path $ScriptDir 'device\S49weston') -RemotePath '/etc/init.d/S49weston'
     Invoke-Adb @('shell', 'chmod +x /etc/init.d/S49weston')
