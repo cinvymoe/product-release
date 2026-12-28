@@ -3,13 +3,13 @@
 #   folding      → config/folding/folding_mqtt.toml
 #   grabber      → config/grabber/grabber_mqtt.toml
 #   truckcrane   → config/truckcrane/truck_crane_mqtt.toml
-#   reachstacker → config/reachstacker/reachstacker_mqtt.toml
 #
-# 注意: 默认凭据为 sz001（owner 2026-11-17 确认沿用，不轮换）。
+# 注意: 出厂默认不带凭据——凭据留在设备上填（系统参数页 MQTT 设置卡），或出厂部署时经 --custom 预填；
+#       密码轮换在 MQTT 服务器后台做，换完后在设置卡重填（或重新 --custom 预填）。
 #       若某客户需要独立凭据，在此覆盖；真实密码不要提交进本仓。
 
 [mqtt]
 host     = "121.43.99.198"
 port     = 1883
-username = "sz001"
-password = "<按客户填写>"
+username = ""
+password = ""

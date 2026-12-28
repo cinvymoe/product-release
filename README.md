@@ -169,8 +169,10 @@ cp -r custom/example custom/acme
 | 文件 | 作用 | 出厂默认 |
 |---|---|---|
 | `config/shared/system/company.toml` | 公司标识（`comnav` / `seezol`） | 见 `products/*/config/shared/system/` |
-| `config/<product>/*mqtt*.toml` | MQTT 服务器与凭据 | `sz001`（owner 2026-11-17 确认沿用） |
+| `config/<product>/*mqtt*.toml` | MQTT 服务器与凭据 | 空（出厂不带凭据，见下） |
 | `apn` | 4G APN | `mobile` |
+
+MQTT 凭据出厂默认不带：设备首次启动生成空凭据文件，凭据没配齐不建连。填法两种——在设备的 MQTT 设置卡上填；或把 `custom/example/config/shared/system/mqtt.example.toml` 复制成 `custom/<代号>/config/<product>/<product>_mqtt.toml` 填好，出厂部署时 `--custom` 预填。密码轮换在 MQTT 服务器后台做，换完在设置卡重填。
 
 `custom/<代号>/` 已加入 `.gitignore`（只有 `example/` 入 git），真实凭据不会进仓。
 
