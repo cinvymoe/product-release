@@ -1,0 +1,15 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator
+# class: device
+# 油缸参数 (设备自治机台文件: make push-config 不推送, 升级不覆盖)
+# 称重链油缸参数唯一权威源 (grabber_geometry.toml [cylinder] 段保留但不再被链路消费)
+# 单位: 米 (UI 层 ×1000 显示 mm); 修改后保存即热生效, 无需重启
+[cylinder]
+# 油缸数量 (1..=8)
+count = 1
+# 缸径 (无杆腔直径, m)
+bore_m = 0.125
+# 活塞杆直径 (m)
+rod_m = 0.080
+# 压力传感器量程 (MPa)
+sensor_range_mpa = 40.0

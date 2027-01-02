@@ -1,9 +1,97 @@
 {
   "product": "qt-app-grabber",
+  "vehicle": "grabber",
   "arch": "arm64",
-  "version": "1.0.8",
-  "timestamp": "2026-12-24T00:30:19.047465+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T05:48:19.663268+00:00",
   "runtime_root": "artifacts/products/grabber-arm64/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 0,
+  "config": [
+    {
+      "path": "config/grabber/alarm/grabber_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "1a34b4742a529308e6276378f4314d29891081d44d13ed7f2ad3ba0315b44911"
+    },
+    {
+      "path": "config/grabber/app_config.toml",
+      "class": "device",
+      "sha256": "de70fbfd81f9293beeae1f48503ef102e5574c504db13918f606e1063ab16ac5"
+    },
+    {
+      "path": "config/grabber/grabber_alarm.toml",
+      "class": "device",
+      "sha256": "a9645f778edd7ee495e98be22177ee644456d622433e610cbeb7736a4be80398"
+    },
+    {
+      "path": "config/grabber/grabber_cylinder.toml",
+      "class": "device",
+      "sha256": "09ebe369c930baf5f15d05fc3825cc76eb1004c476f5c1775fe56a7fbd33122f"
+    },
+    {
+      "path": "config/grabber/grabber_geometry.toml",
+      "class": "versioned",
+      "sha256": "338b086912f89277f637659f416c63ce98643de8e84fb82bf492d548e95f6dfb"
+    },
+    {
+      "path": "config/grabber/grabber_mqtt.toml",
+      "class": "device",
+      "sha256": "2865b635874972bab4dc14633cb4a312b0aab15e030ee5e80ec5ca32ec4707bb"
+    },
+    {
+      "path": "config/grabber/grabber_pipeline.toml",
+      "class": "versioned",
+      "sha256": "227899ce55cef4e4ff4986935edc9e735cd659e56884100d55093eca1e3408c7"
+    },
+    {
+      "path": "config/grabber/grabber_theme.toml",
+      "class": "device",
+      "sha256": "b988156c7d568e566bcb6c358877e77b9a5826b5ba7018d1c3c9dfa916f2da7d"
+    },
+    {
+      "path": "config/grabber/grabber_vehicle.toml",
+      "class": "device",
+      "sha256": "95dbeb39953d1e397e40b87054ff37ac8b89615dc501261ef3c7b7a8d4b6eedf"
+    },
+    {
+      "path": "config/grabber/grabber_weighing.toml",
+      "class": "versioned",
+      "sha256": "b5cbec35b5c46a15b03c2ecffd0e8f1d9e1ebd815836f191fc9233ea6cfbf16e"
+    },
+    {
+      "path": "config/grabber/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "457049b916c5c585085f1804cdae8d8a24c14d1be74865e8257857c32073e0d2"
+    },
+    {
+      "path": "config/grabber/overload_table.csv",
+      "class": "device",
+      "sha256": "6d28d3a85dda53106b700d300c99668c52ecde2036d7713c625e298f746637bb"
+    },
+    {
+      "path": "config/grabber/sensors/grabber_can_config.toml",
+      "class": "versioned",
+      "sha256": "627779b9eb34db6b87b02c2b61f734f59abe7fb3fe37156a99716c5d2f3ee6d4"
+    },
+    {
+      "path": "config/grabber/sensors/grabber_sensor_calibration.toml",
+      "class": "device",
+      "sha256": "f1fee8b31b3f08612bb5bb631eeb5db8a65c9101e3ccbd5f41725b2464d0f747"
+    },
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2871,7 +2959,7 @@
     },
     {
       "path": "qt-app-grabber",
-      "sha256": "ae64e84a7ba8850241c9b0d4234df3cffd1fd32abe33b8829e71531e3b8bfe66"
+      "sha256": "0fd40506eb2fadbc67a8f956159e31f7cb2aeb101d19759dba5b854f96ce3781"
     }
   ]
 }

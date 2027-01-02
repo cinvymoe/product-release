@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:grabber
+# class: versioned
 # 抓料机 报警 → 输出 默认映射表 (grabber-output-manager T8)
 #
 # 加载方: qt-app-grabber 启动时 `init_output_manager(config_dir)` →

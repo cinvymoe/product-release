@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:grabber
+# class: versioned
 # 抓料机几何参数 (grabber geometry)
 #
 # 参考姿态 8 个现场测量值 + 油缸铭牌 + 物料重心偏移
