@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:loader
+# class: versioned
 # 主题定时切换配置 (设备自治, push/升级不覆盖)
 # day_time: 日间模式开始; night_time: 夜间模式开始 ("H:MM" 或 "HH:MM", 北京时间)
 # 到点强制切换; 手动切换仅临时生效, 下一次到点被静默覆盖

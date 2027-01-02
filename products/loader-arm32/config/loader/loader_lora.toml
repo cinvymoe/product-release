@@ -1,0 +1,51 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# LoRa 称重数据转发配置 (设备自治机台文件, push-config/OTA 升级均不覆盖;
+# 缺失时应用以代码默认值生成)
+# 旧设备配置文件缺少下文新键时, 程序按代码默认值处理 (无需迁移脚本)。
+[lora]
+# 是否启用 LoRa 转发
+# false = 不打开串口, 对 4G/打印/称重零影响 (出厂默认)
+enabled = false
+
+# 传输模式:
+#   direct = 直接传输 (#308 之前的老做法: 发老帧, 不等回执)
+#   ack    = 回执验证 (协议 v2: 发件箱 + 停等回执 + 重发)
+# 缺键、缺 [lora] 段或值非法均按 direct 处理 (出厂默认直接传输)
+mode = "direct"
+
+# RS485 串口设备节点
+# 选 UART2 (/dev/ttyS2) 的理由:
+#   - loader 目标板 RK3506 (ARM32) 设备树中 UART2 与 UART3 均启用内核 RS485 模式
+#     (linux,rs485-enabled-at-boot-time + de-gpios), 收发方向由内核自动换向;
+#   - UART3 (/dev/ttyS3) 已被热敏打印机占用 (loader_printer.toml), 不得复用;
+#   - UART1 (/dev/ttyS1) 在设备树中未启用 RS485 属性, 不作为本项目默认。
+# 现场如改装了另一路 RS485, 只改本值即可 (需与打印机端口错开)。
+port = "/dev/ttyS2"
+
+# 波特率: 需与 LoRa 模块串口侧配置一致
+# 9600 沿用 STM32 原固件 RS485 IoT 口 (UART3, 9600bps) 的现场约定。
+baud_rate = 9600
+
+# ── 协议 v2 可靠上报参数 (设备自治; 缺键取默认值) ──
+# 等待接收端 ack 的超时 (毫秒)
+ack_timeout_ms = 5000
+
+# 半双工收发换向保护间隔 (毫秒, 启用时不得小于 100)
+turnaround_delay_ms = 150
+
+# 本地发件箱行数上限 (0 = 不限制); 超限按 event_id 清理最老行
+max_pending_rows = 10000
+
+# 本地发件箱保留天数上限 (0 = 不限制); 超限清理过期行 (时钟跳变行跳过)
+max_pending_days = 30
+
+# 重试退避阶梯 (毫秒), 逐级取用直至上限
+retry_backoff_ms = [3000, 6000, 12000, 30000, 60000, 120000]
+
+# 重试退避上限 (毫秒)
+retry_backoff_max_ms = 300000
+
+# 重试抖动百分比 (0..=100)
+retry_jitter_percent = 20

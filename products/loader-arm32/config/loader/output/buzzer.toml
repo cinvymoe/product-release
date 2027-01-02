@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:loader
+# class: versioned
 # Buzzer GPIO configuration
 # GPIO2_B5 on RK3568 → Linux GPIO pin 77
 

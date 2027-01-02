@@ -1,0 +1,20 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# MQTT 上传配置 (设备自治机台文件: 普通推送/OTA 升级/出厂配置快照均不携带本文件, 不覆盖设备现场副本;
+# 缺失时应用首次启动以空凭据默认值自动生成)
+# 凭据在设备上填、不进仓库; 未配齐 (username/password 为空或纯空白) 时不建连,
+# 由设置页 MQTT 卡填写保存, 或出厂 custom/<代号>/config/loader/loader_mqtt.toml 预填完整凭据后才连接。
+# 请勿写入共享默认凭据。
+[mqtt]
+# 服务器地址 (IP 直连, 避免设备 DNS 解析超时)
+host = "121.43.99.198"
+# 上传开关
+enabled = true
+# Client ID: 设置页可编辑; 缺省/空/占位值时回落设备硬件 ID (LOADER-<16 位 HEX>, ADR-028;
+# 芯片序列号优先 (整串十六进制大写或 SHA-256 前 16 位), 无序列号用整 12 位 MAC, 跨重刷/删库不变),
+# ICCID 仅作遥测字段上报 (S98ec200a 守护脚本经 AT+QCCID 落盘 config/device_iccid)
+# 用户名 (设备自治凭据; 留空 = 等待配置, 不建连)
+username = ""
+# 密码 (设备自治凭据; 留空 = 等待配置, 不建连)
+password = ""

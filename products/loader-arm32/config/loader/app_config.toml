@@ -1,0 +1,13 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+[app]
+# 开机语言 (启动时优先使用的界面语言): 必须在 enabled_languages 清单内。
+# 程序缺省为 zh-CN; 本仓库样例保持既有 en-US 不变。
+# 部署时可用 make push PRODUCT=loader ENABLED_LANGUAGES=... BOOT_LANGUAGE=...
+# 一次性写入设备端 [app].language 与 [app].enabled_languages。
+language = "en-US"
+# 启用语言清单: 可用语言 = 已安装语言 ∩ 本清单; 默认 ["zh-CN", "en-US"],
+# 必须包含 en-US (程序按 zh-CN, en-US, es-AR 顺序规范化)。
+# 设备端为机台自治文件, 常规推送白名单恒不包含本文件, 仅部署参数显式覆写。
+enabled_languages = ["zh-CN", "en-US"]

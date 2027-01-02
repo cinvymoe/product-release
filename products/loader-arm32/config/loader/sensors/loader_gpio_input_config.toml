@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:loader
+# class: versioned
 # 装载机 GPIO 开关量输入配置
 # 使用 GPIO2_B4 (chip2, line 12) 和 GPIO2_B3 (chip2, line 11)
 [gpio_input]

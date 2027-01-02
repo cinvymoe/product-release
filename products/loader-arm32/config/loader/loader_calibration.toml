@@ -1,0 +1,19 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# 重量标定自动收集的 (lifting_speed, uncompensated_weight_ton) 原始样本, 上限 20 条 FIFO
+# 注意: 必须位于所有 [table] 表节之前 (TOML values-before-tables), 否则会被吞进上一个表
+speed_calibration_samples = []
+
+[calibration]
+zero_force = 0.0
+weight_points = []
+
+[speed]
+a = 0.0
+b = 0.0
+c = 0.0
+
+speed_points = []
+
+speed_weight = 0.0

@@ -1,0 +1,13 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# 油缸参数 (设备自治机台文件: make push-config 不推送, 升级不覆盖)
+[cylinder]
+# 油缸数量
+count = 1
+# 大腔直径 (mm)
+diameter_cylinder = 125.0
+# 小腔(杆)直径 (mm)
+diameter_rod = 80.0
+# 传感器量程 (MPa)
+range = 40.0

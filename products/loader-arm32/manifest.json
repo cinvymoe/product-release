@@ -1,9 +1,87 @@
 {
   "product": "qt-app-loader",
+  "vehicle": "loader",
   "arch": "arm32",
-  "version": "1.0.7",
-  "timestamp": "2026-12-16T08:52:08.355560+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T05:55:12.389399+00:00",
   "runtime_root": "artifacts/products/loader-arm32/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 0,
+  "config": [
+    {
+      "path": "config/loader/app_config.toml",
+      "class": "device",
+      "sha256": "53c5a69054e9510a44673bfeb9be6509fc87ef3131f99c7f49fb954c82a0ed98"
+    },
+    {
+      "path": "config/loader/loader_calibration.toml",
+      "class": "device",
+      "sha256": "67e7ffb2fe36e6b502043235f611e98840698dddd4d20d8ce6a2484b96e0ab99"
+    },
+    {
+      "path": "config/loader/loader_cylinder.toml",
+      "class": "device",
+      "sha256": "463631c52281700497288dfb24b2556251a9046ea5c47a0f0874ed67a00b6ded"
+    },
+    {
+      "path": "config/loader/loader_lora.toml",
+      "class": "device",
+      "sha256": "f8fd8e4cdf785e8f9e7025f3cd37418b5f0bd7ba0e2239835a1b9084d0a06d4b"
+    },
+    {
+      "path": "config/loader/loader_mqtt.toml",
+      "class": "device",
+      "sha256": "fdae51d76ce8ad7f95a80a341e3dbcf45b9e1d9fb633ebbf18c4901dae43c825"
+    },
+    {
+      "path": "config/loader/loader_pipeline.toml",
+      "class": "versioned",
+      "sha256": "b4bffc087cef4c068ad34ffa0aa2b3d1fd6cf5b15d199c429a8f084f6ace43e7"
+    },
+    {
+      "path": "config/loader/loader_printer.toml",
+      "class": "device",
+      "sha256": "0b09e532eaac45825bc6a94a5e1b6ab0c9ae1fe2a7aa8c8e8ce77cc20af82600"
+    },
+    {
+      "path": "config/loader/loader_theme.toml",
+      "class": "versioned",
+      "sha256": "be2174990725975e9034a01e0df50b32071dfabf5f10e3634ed536a607bcc100"
+    },
+    {
+      "path": "config/loader/loader_weighing.toml",
+      "class": "device",
+      "sha256": "ae675ec9765961c5b5cd8d877742b2416dfe5e4a87628d2efd3acbcedf4d0995"
+    },
+    {
+      "path": "config/loader/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "376e65a0d90ec880928de4e73e16adc0978cd36b716a0580c99bfbec7cc2f667"
+    },
+    {
+      "path": "config/loader/sensors/loader_gpio_input_config.toml",
+      "class": "versioned",
+      "sha256": "516b3be3f09aae3e082ceb03055375a7473904b4612b2894483a7f9c020e4594"
+    },
+    {
+      "path": "config/loader/sensors/loader_spi_adc_config.toml",
+      "class": "versioned",
+      "sha256": "398763df7227afcbf07197d0733cdd65d70e811434d38e6d876544b41255715d"
+    },
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2715,7 +2793,7 @@
     },
     {
       "path": "qt-app-loader",
-      "sha256": "087247253c3c44234deeeb72b66a6fc354ebc74760587d642599e16e838a7421"
+      "sha256": "3758df087c34f2e819e58b1318df3edfe8c9ea419253cb991a882d7af5fde347"
     }
   ]
 }

@@ -1,0 +1,15 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# 打印参数配置 (设备自治机台文件, push-config/OTA 升级均不覆盖; 缺失时应用以代码默认值生成)
+[printer]
+# 打印开关
+enabled = true
+# 串口设备 (UART3, 代码默认 /dev/ttyS3)
+port = "/dev/ttyS3"
+# 波特率
+baud_rate = 115200
+# 打印份数 (仅允许 1|2)
+copies = 1
+# 自动打印档位 (0 = 关; 仅允许 0|10|20|30, 当前工单待打印条数达到该值自动打印)
+auto_print_buckets = 0
