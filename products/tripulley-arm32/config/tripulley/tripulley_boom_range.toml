@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:tripulley
+# class: versioned
 # 三滑轮汽车吊出厂臂长范围 (出厂件; release 部署)
 # 供简图伸缩比例与臂长越界门; 0/0 = 未配置出厂范围 (不做越界门),
 # 此时简图伸缩比例回退到「臂长两点标定」的 zero_value/scale_value 端点。

@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:folding
+# class: versioned
 # 折臂吊 SPI ADC 8 通道全观察配置 — 仅供 continuous 观察调试用, 不参与生产管线。
 # 生产管线认 sensors/folding_spi_adc_config.toml (4 路在用, 勿改)。
 # 映射键与生产一致 (0/4/5/6); 未映射的备用通道由 continuous_read 显示默认名 channel_N。

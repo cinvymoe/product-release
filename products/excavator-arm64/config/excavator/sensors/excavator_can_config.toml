@@ -1,8 +1,11 @@
+# composed-by: config-compose.py
+# layers: vehicle:excavator
+# class: versioned
 # 挖掘机 CAN 采集配置 (excavator-can-io)
 #
 # 协议口径 (2026-09-14 现场核实修正; change: excavator-angle-signal-semantics):
 #   帧 0x180 = 4 路 2 字节小端 **有符号整数度** (1°/单位):
-#     byte 0..2 主臂角 | byte 2..4 折臂角 | byte 4..6 前后倾 | byte 6..8 左右倾
+#     byte 0..2 折臂角 | byte 2..4 主臂角 | byte 4..6 前后倾 | byte 6..8 左右倾
 #     0 = 该臂/轴垂直; 臂越低值越大; 越过垂直为负 (实测越垂直 68° = −68)。
 #   帧 0x280 = 进油/回油压力 AD (2 字节小端 u16)。
 #
@@ -11,8 +14,8 @@
 #     见 sensors/excavator_sensor_calibration.toml [angle] 与 excavator_calibration.toml。
 #   ⚠ 通道键 (= 本文件节名) 与落库列名解耦: 键为现场具名, 列名保留历史名
 #     (零 DB 迁移), 映射钉死在代码 groups.rs:
-#       main_boom_angle → boom_angle_ad     (byte 0..2, 处理层 θ_main)
-#       fold_boom_angle → pitch_tilt_ad     (byte 2..4, 处理层 θ_fold)
+#       main_boom_angle → boom_angle_ad     (byte 2..4, 处理层 θ_main)
+#       fold_boom_angle → pitch_tilt_ad     (byte 0..2, 处理层 θ_fold)
 #       pitch_tilt      → stick_angle_ad    (byte 4..6, 底盘倾角显示)
 #       roll_tilt       → roll_tilt_ad      (byte 6..8, 未进重量链)
 #   四路角度/倾角通道 **必须 signed = true** (2 字节符号扩展 → 负值; 缝投影
@@ -48,13 +51,13 @@ byte_offset = 0
 can_id = 0x280
 byte_offset = 2
 
-# 主臂角: 0x180 byte 0..2 (有符号整数度, 0=垂直) → 处理层 θ_main
+# 折臂角: 0x180 byte 0..2 (有符号整数度, 0=垂直) → 处理层 θ_fold
 [can.channels.fold_boom_angle]
 can_id = 0x180
 byte_offset = 0
 signed = true
 
-# 折臂角: 0x180 byte 2..4 (有符号整数度, 0=垂直) → 处理层 θ_fold
+# 主臂角: 0x180 byte 2..4 (有符号整数度, 0=垂直) → 处理层 θ_main
 [can.channels.main_boom_angle]
 can_id = 0x180
 byte_offset = 2

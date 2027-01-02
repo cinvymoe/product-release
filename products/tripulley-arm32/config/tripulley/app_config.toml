@@ -1,0 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:crane vehicle:tripulley
+# class: device
+# tripulley 应用偏好 (设备自治件: 语言切换经设置页写回)
+[app]
+language = "zh-CN"

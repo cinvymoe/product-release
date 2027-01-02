@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: versioned
 # 三滑轮汽车吊 (tripulley) 报警输出映射
 #
 # 派生规则 (alarm-core::output::derive_expected):
@@ -5,7 +8,7 @@
 #   2. 命中规则的 deactivate 置 false, activate 置 true; activate 优先 (安全侧单调叠加);
 #   3. 声音: 存在任一 warning 及以上活跃报警即要求发声。
 #
-# 本文件为出厂件 (Makefile TRIPULLEY_CONFIG_FILES 自动纳入推送白名单);
+# 本文件为出厂件 (类 versioned, 生成清单 push = true 自动纳入推送);
 # 缺失时进程内用 include_str! 内嵌的同名内容兜底自动生成, 损坏时回退空映射 (安全态)。
 # 通道名必须与 tripulley_gpio_output.toml 的通道键一致。
 

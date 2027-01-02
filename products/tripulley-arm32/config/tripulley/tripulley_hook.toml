@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:tripulley
+# class: versioned
 # 三滑轮汽车吊出厂钩头配置 (工厂件; 部署链推送, 现场不修改)
 #
 # aux_hook_enabled: 副钩是否启用 (T5/T6 接入; 本阶段只做主钩标定/展示)

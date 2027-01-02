@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:reachstacker
+# class: versioned
 # 正面吊 CAN 0x050 继电器板输出配置 (issue-ebb79b: 输出走 CAN, 非 GPIO)
 #
 # 帧格式: 标准帧 0x050 (80), 8 字节, 每路输出占 1 字节:

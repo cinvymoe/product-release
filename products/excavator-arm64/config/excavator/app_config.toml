@@ -1,0 +1,5 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator
+# class: device
+[app]
+language = "en-US"

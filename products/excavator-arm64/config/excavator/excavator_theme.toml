@@ -1,0 +1,12 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator
+# class: device
+# 主题模式配置 (设备自治, deploy/push/升级不覆盖 — 对齐 folding_theme.toml 口径)
+# mode: 当前主题模式, "day" = 日间, "night" = 夜间 (缺省/非法值按 "night")
+# 只由界面顶栏主题按钮手动切换后写回; 应用不会按时间自动切换。
+# day_time / night_time: 历史定时切换键, 现已停用 (保留仅为兼容存量设备文件与
+# 现场说明, 读取时被忽略, 修改它们不产生任何效果)。
+[theme]
+mode = "night"
+day_time = "08:00"
+night_time = "17:30"

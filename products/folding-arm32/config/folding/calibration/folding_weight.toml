@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:folding
+# class: versioned
 # 折臂吊多点重量标定 (ad ↔ t)
 # points 为标定点序列: ad = 称重传感器原始 AD 读数, value = 对应已知砝码重量 (吨)。
 # 校验: 至少 2 点, value 非负且有限, 排序后相邻 AD 互异; 保存时自动按 ad 升序排序。

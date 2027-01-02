@@ -1,0 +1,8 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane vehicle:lorrycrane
+# class: device
+# 选中载荷表配置 (设备自治: push/升级不覆盖)
+# selected_key = 当前选中的载荷表 key, 须存在于 lorry_crane_load_charts.toml
+# 支持任意表 key; 旧版 condition = full/half/none 读取时自动迁移为对应表 key
+# 键缺失/取值非法/指向已删除表 → 启动回退第一张有效表并原子写回
+selected_key = "urv505wk-cnf-standard"

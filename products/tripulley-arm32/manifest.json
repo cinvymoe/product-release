@@ -1,9 +1,107 @@
 {
   "product": "qt-app-tripulley",
+  "vehicle": "tripulley",
   "arch": "arm32",
-  "version": "1.0.8",
-  "timestamp": "2026-12-24T01:01:00.109126+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T06:15:57.689537+00:00",
   "runtime_root": "artifacts/products/tripulley-arm32/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 1,
+  "config": [
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    },
+    {
+      "path": "config/tripulley/alarm/tripulley_alarm.toml",
+      "class": "device",
+      "sha256": "86ef81538e1b707b12cfccff307e20c21eee426c4dc11bdada218560932a32d6"
+    },
+    {
+      "path": "config/tripulley/alarm/tripulley_gpio_output.toml",
+      "class": "versioned",
+      "sha256": "181d05cca855b7c15cff1a31b9793a390de5b167dffe1525f75fa845df7be87a"
+    },
+    {
+      "path": "config/tripulley/alarm/tripulley_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "8554a7e7f2bc63cc0856a38cb32c7b00f1995ed4436faaa8b97cabed7617c300"
+    },
+    {
+      "path": "config/tripulley/app_config.toml",
+      "class": "device",
+      "sha256": "2386ed120f6fb2f6f4d14acd358f1eb2261f8ebe4704fde165cb2b98008bb95d"
+    },
+    {
+      "path": "config/tripulley/calibration/tripulley_boom_length.toml",
+      "class": "device",
+      "sha256": "7a153c0f9d41a30f46f9cbc4229a27997e2bdf51dd15410a89f34356c3070840"
+    },
+    {
+      "path": "config/tripulley/calibration/tripulley_main_boom_angle.toml",
+      "class": "device",
+      "sha256": "a13ecc1b03589790e3c5f3a604df46de8e86a74e1cdf8c6f292c50377c277154"
+    },
+    {
+      "path": "config/tripulley/calibration/tripulley_vehicle_params.toml",
+      "class": "device",
+      "sha256": "b584bff0b06b52e9cbc53b3df20fefb51e6330fb415cbaf5118fc390824c39f1"
+    },
+    {
+      "path": "config/tripulley/calibration/tripulley_weight.toml",
+      "class": "device",
+      "sha256": "6aa3c46e17b1b54218cb64e7d3f41039e8b32f64f68eb43ba963a8c0ac3a522b"
+    },
+    {
+      "path": "config/tripulley/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "fbcda480e2dd2cfce8060faa4797de87169024f7a01dc5d303ee95af5f1561c0"
+    },
+    {
+      "path": "config/tripulley/sensors/tripulley_gpio_input_config.toml",
+      "class": "versioned",
+      "sha256": "1e3478cdf949e8de1ddfd256ea045b853852d2c320b7fd6dd86c334b923ba11e"
+    },
+    {
+      "path": "config/tripulley/sensors/tripulley_spi_adc_config.toml",
+      "class": "versioned",
+      "sha256": "8fc8dfc606ad1197f0e1b6ca2c8f4e200b053ee35c30fe24df21c3640f04d61b"
+    },
+    {
+      "path": "config/tripulley/tripulley_boom_range.toml",
+      "class": "versioned",
+      "sha256": "15fefc954337c5a1347724f61442f01499594e99f2b920abf321651bce4cad14"
+    },
+    {
+      "path": "config/tripulley/tripulley_hook.toml",
+      "class": "versioned",
+      "sha256": "a2fd2de5f39ceed7a1fbc2e16f4bdb80705f25716b483ba82f0012170d47ff0e"
+    },
+    {
+      "path": "config/tripulley/tripulley_mqtt.toml",
+      "class": "device",
+      "sha256": "ff3dbf7adb12c71545b7e26b018fb4ba98962fe87299bdb9acb6b83c13499961"
+    },
+    {
+      "path": "config/tripulley/tripulley_pipeline.toml",
+      "class": "versioned",
+      "sha256": "4fcd12fa25e0eb4b6a4a54a2535c69e6bf330422ea55467ea546c44c9306a7ce"
+    },
+    {
+      "path": "config/tripulley/tripulley_theme.toml",
+      "class": "versioned",
+      "sha256": "c1057b9f94f0c0ecb4da66deb3d7a7a0e48c5e7f1d7fc9de5ff6dbacafb41347"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2715,7 +2813,7 @@
     },
     {
       "path": "qt-app-tripulley",
-      "sha256": "eb7c4677246377adc1b381dc10f334c52b12563919e24009bf4c9666087bd63f"
+      "sha256": "e037d451a1b7b8cc2116caaebd2b717dc694f16e9bbec02a60fe861ce677dc85"
     }
   ]
 }

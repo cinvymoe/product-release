@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:crane
+# class: versioned
 # 油压汽车吊报警配置: 过载阈值 + 取消滞回 + 去抖 (值须与 alarm-core 内嵌默认一致)
 [overload]
 warning_pct = 90.0

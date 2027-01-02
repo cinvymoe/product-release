@@ -1,3 +1,4 @@
+# config-class: versioned
 # 公司信息选择 (crates/company-info 内置注册表)
 # 可选值:
 #   comnav  - 上海司南导航技术股份有限公司 / ComNav Technology Ltd. (默认)

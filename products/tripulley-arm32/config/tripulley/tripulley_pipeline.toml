@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: versioned
 # 三滑轮汽车吊采集/process 管道配置 (出厂件; release 部署)
 # 采集源: hardware = SPI AD7689 四路模拟量 + GPIO 双路防过卷开关 (实机接线)。
 # 台架/无接线调试可临时改回 "mock"。

@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:grabber
+# class: versioned
 # 抓料机动态称重配置 (grabber weighing)
 #
 # 角度窗 [theta_low_deg, theta_high_deg] 仅作称重样本质量门: 窗内有效样本

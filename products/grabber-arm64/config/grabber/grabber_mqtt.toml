@@ -1,0 +1,27 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator
+# class: device
+# MQTT OTA 升级配置 (设备自治机台文件, 普通推送/出厂配置快照/OTA 升级包均不携带、不覆盖; 缺失时应用以空凭据代码默认值运行, 首次在 MQTT 设置卡保存时自动生成本文件)
+# MQTT 连接用于 OTA 升级下载 + 遥测上传(重量/幅度/高度/实时传感器) (Supervisor run_with_writer 入口; [telemetry].enabled=false 仅停遥测, OTA 不受影响)
+# username / password 为设备自治凭据: 出厂留空, 由现场在设备的 MQTT 设置卡填写, 不进仓库, 不设共享默认凭据;
+# 凭据未配齐 (为空或纯空白) 时设置卡照常可见, 但应用不建立 MQTT 连接, 填齐保存后自动连接。
+[mqtt]
+# 服务器地址 (IP 直连, 避免设备 DNS 解析超时)
+host = "121.43.99.198"
+# OTA 开关
+enabled = true
+# Client ID（留空 = 使用硬件 ID 出厂默认 GRABBER-<16 位 HEX>; 填写则优先使用该值）
+# 填写用户名或密码时必填; 出厂默认由设备芯片序列号派生 (整串十六进制大写或 SHA-256 前 16 位;
+# 无序列号时用整 12 位 MAC), 跨重刷不变, 同 broker 下各机唯一, 不再与 loader 撞号。
+client_id = ""
+# 用户名 (设备自治凭据; 出厂留空 = 等待现场配置, 不建连)
+username = ""
+# 密码 (设备自治凭据; 出厂留空 = 等待现场配置, 不建连)
+password = ""
+
+# 遥测上传 (重量/幅度/高度/实时传感器信息); 老设备缺此段时按 enabled=true / interval_ms=1000 运行
+[telemetry]
+# 遥测开关 (false = MQTT 仅用于 OTA, 不上报遥测)
+enabled = true
+# 上报间隔 (ms; 下限 100, 配置更小值按 100 生效)
+interval_ms = 1000

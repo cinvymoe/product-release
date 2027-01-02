@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:loader
+# class: versioned
 # 装载机 SPI ADC (AD7689 via Linux IIO) 配置 — 2 通道油压
 # 与 crane 的 spi_adc_config.toml (4 通道) 分离部署，勿合并
 [spi_adc]

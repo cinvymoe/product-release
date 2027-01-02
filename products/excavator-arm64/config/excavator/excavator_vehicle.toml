@@ -1,0 +1,41 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator vehicle:excavator
+# class: device
+# 车辆参数 (设备自治机台文件: make push-config 不推送, 升级不覆盖)
+# 单位: 米; 本期称重数学无消费者 (仅持久化 + 热推送广播)
+#
+# 车身标定 (issue-f7761c) 保存 p1–p8 时, 同一次操作内还会按
+# sensor → calibration → vehicle 顺序写入角度锚点与刻度:
+#   1) config/excavator/sensors/excavator_sensor_calibration.toml
+#      [angle] k_main_deg_per_ad = -1.0 / k_fold_deg_per_ad = -1.0
+#      (mount_side 与 [pressure] 原样保留; 压力为固定出厂映射, 不再现场标定)
+#   2) config/excavator/excavator_calibration.toml
+#      ad_ref_main / theta_main_ref_deg / ad_ref_fold / theta_fold_ref_deg
+#      (θm/θf 取 p1–p7 几何解算值; ad_ref 取滤波后 + mount_side 归一化活样本)
+#   3) 本文件 [vehicle] p1–p8 + geometry_confirmed = true (最后写)
+# 任一文件写失败 → 三份均不落盘、不广播; 无活样本 → no_data, 几何不可解 → 具名错误码。
+# 出厂默认几何 (p1–p7 全等于缺省值) 只打 warn, 不阻断保存。
+[vehicle]
+# A 离地高 (m)
+p1 = 1.20
+# A-B (m)
+p2 = 0.85
+# A-C (m)
+p3 = 2.60
+# B-C (m)
+p4 = 1.90
+# A-D (m)
+p5 = 5.80
+# A-E (m)
+p6 = 3.40
+# 转盘中心铅垂线到 A 点水平距离 (m, 前向为正): 幅度 R = p8 + E.x
+p8 = 0.50
+
+# 回转雷达功能开关 (issue-006)
+# 需要回转雷达的整机置 true; 默认关闭 (false)。
+# 关闭后: 主界面不显示雷达、设置抽屉无「回转标定」入口、不产生左右越线告警;
+# 已保存的回转标定 (excavator_vehicle_calibration.toml [slew_zone]) 保留不动。
+# 缺本段/缺文件/解析失败均等价 false (不 panic)。启动读取, 重启生效。
+# 本文件为设备自治文件: 部署/OTA 不覆盖, 开关随现场保留。
+[slew_radar]
+enabled = false

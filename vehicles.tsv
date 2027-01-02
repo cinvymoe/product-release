@@ -1,0 +1,9 @@
+id	model	arch	board	crate	prefix	torque	customs	default_custom
+excavator	E300	arm64	rk3568-s962	qt-app-excavator	excavator	0	standard	standard
+folding		arm32	rk3506	qt-app-folding	folding	0	standard	standard
+grabber		arm64	rk3568-s962	qt-app-grabber	grabber	0	standard	standard
+loader		arm32	rk3506	qt-app-loader	loader	0	standard	standard
+lorrycrane	TC-01	arm32	rk3506	qt-app-lorrycrane	lorry_crane	1	standard	standard
+reachstacker		arm64	rk3568-s962	qt-app-reachstacker	reachstacker	1	standard	standard
+tripulley	SZ-TP110	arm32	rk3506	qt-app-tripulley	tripulley	1	standard	standard
+truckcrane	SZ-M100	arm32	rk3506	qt-app-truckcrane	truck_crane	1	standard	standard

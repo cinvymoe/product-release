@@ -1,0 +1,67 @@
+# composed-by: config-compose.py
+# layers: skeleton:grabber-excavator
+# class: device
+# 抓料机传感器标定 (grabber sensor calibration)
+#
+# 大腔/小腔压力 AD → MPa; 角度原始值 → 仰角(°)
+# 修改后重启生效
+#
+# ========== 角度口径 (2026-09-14 现场核实修正; change: grabber-angle-signal-semantics) ==========
+# 0x180 四路角度通道是 2 字节小端 **有符号整数度** (1°/单位), 0 = 该臂垂直;
+# 现场实测: 臂垂直时原始值 ≈ 0, 越低越大 (越垂直 68° = −68)。
+# 换算公式 θ = θ_ref + (raw − ad_ref) × k; 缺省 k = −1、θ_ref = 90°、ad_ref = 0
+# (即 θ = 90 − raw), 缺省值由代码提供, `config/grabber/grabber_calibration.toml` 缺失或
+# 无锚点字段时按缺省口径运行; 现场两点标定后锚点 (有符号原始读数) 与 θ_ref
+# 写入 `config/grabber/grabber_calibration.toml`。
+# ⚠ 键名沿用历史命名 (deg_per_ad / main / fold); 通道具名键见
+#   `config/grabber/sensors/grabber_can_config.toml` / `channels.rs`。
+
+# ========== 作业循环重量包络阈值 (issue-083593) ==========
+# 一次作业循环 = 重量从约 0 升到 start_weight_t 及以上、再回落到
+# end_weight_t 及以下; 循环起止只由重量包络判定, 角度窗仅作称重样本
+# 质量门。三个键都缺省 (0.05 / 0.02 / 5), 字段非法时仅该字段回退默认,
+# 不影响本文件其余段落。
+[cycle]
+# 起斗阈值 (t): 连续 debounce_samples 个有效样本重量 ≥ 此值 → 开斗
+start_weight_t = 0.05
+# 回零阈值 (t): 连续 debounce_samples 个有效样本重量 ≤ 此值 → 关斗判重
+# (开机/判废/断流后同样按此阈值回零去抖重新武装)
+end_weight_t = 0.02
+# 起斗/关斗/回零去抖的连续有效样本数 (采集 10ms 周期, 5 ≈ 50ms;
+# 上限 1000 ≈ 10s, 超过按 1000 钳位)
+debounce_samples = 5
+
+# ========== 压力两点映射 ==========
+[pressure]
+# 零点 AD (低于此 AD 钳位为 0 MPa,不输出负值)
+zero_ad = 13000
+# 零点压力 (MPa)
+zero_mpa = 0.0
+# 满量程 AD
+scale_ad = 65535
+# 满量程压力 (MPa,占位值,待硬件确认)
+scale_mpa = 40.0
+
+# ========== 角度系数 (度/原始值单位; 0x180 = 有符号整数度) ==========
+[angle]
+# 安装侧开关 (issue-3218e2 左装/右装; 单开关同时管主臂 + 折臂):
+# - "left" = 左装 (缺省; 左装 raw 直通, 现行口径, owner 现场验证);
+# - "right" = 右装 (同一物理姿态 raw 为左装的相反数, 称重链入口对
+#   主臂/折臂 raw 取反归一化后走同一套左装口径, 底盘倾角不取反);
+# - 仅作用于主臂 (main_boom_angle/boom_angle_ad) 与折臂
+#   (fold_boom_angle/pitch_tilt_ad) 两路, 采集层 raw 落库仍保留硬件原始值;
+# - 修改后重启生效 (无热加载);
+# - 非法值 (未知字符串/数字等) 自动回退 "left" 并记 warn 日志;
+# ⚠ 本文件为设备自治标定件 (issue-3218e2 起 deploy 不再推送/不覆盖,
+#   debug/release 均不推): 设备端传感器标定页会改写本文件, 现场修改
+#   (含 mount_side) 重启生效; 文件缺失时链路自动生成缺省
+#   (mount_side = "left") —— 新右装机需在设备端设 "right" 后重启。
+mount_side = "left"
+# 主臂角系数 (原始值 0=垂直, 越大越低 → θ = 90 − raw)
+k_main_deg_per_ad = -1.0
+# 副臂角系数 (同上)
+k_fold_deg_per_ad = -1.0
+# 底盘倾角系数 (前后倾通道, 仅显示用, 不进重量公式):
+# 前后倾通道为有符号整数度, 本系数为度/原始值单位; 缺省 1.0 直读;
+# 现场核实安装方向后可将符号改为 −1.0 或调整零点。
+k_chassis_deg_per_ad = 1.0

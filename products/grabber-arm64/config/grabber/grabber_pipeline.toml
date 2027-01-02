@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:grabber
+# class: versioned
 # 抓料机管道配置 (grabber pipeline, 按组多 raw pipeline)
 #
 # [database].path: SQLite 文件路径 (/userdata 大分区, 23G; rootfs 仅 1.1G);

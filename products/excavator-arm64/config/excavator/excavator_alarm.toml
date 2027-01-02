@@ -1,0 +1,107 @@
+# composed-by: config-compose.py
+# layers: vehicle:excavator
+# class: device
+# 挖掘机报警配置 (excavator 报警模块)
+#
+# 注: 力矩超载报警已停用 (C1); 旧文件残留的 overload 段由 serde 忽略.
+#
+# [debounce]: 防抖连续帧计数 (10ms 周期)
+#   - trigger_count: 全局默认连续命中次数后触发
+#   - clear_count:   全局默认连续未命中次数后解除
+#   - per_source.*:  按来源覆盖; 文件只写一部分键时, 其余键由代码默认补足
+#                    (代码默认打底 → 文件逐键覆盖), 故此处显式列全出厂口径
+#   - per_source.sensor_fault: 断流上游 FeedHealth 已做防抖, 此处 1/1
+#   - per_source.sensor_offline_*: CAN 0x480 五路掉线 (spec D5) 10/20
+#     = 10 个状态帧 1s 触发 / 20 个状态帧 2s 解除 (帧周期 100ms),
+#       单帧毛刺不亮灯 (计次以状态帧序号递增为准, 不随 10ms 采集 tick)
+# 文件缺失时应用自动生成同内容默认文件; 修改后保存页会热发布 (无需重启)。
+
+# ========== 夹角报警阈值 (单位: 度; 0 = 未启用) ==========
+# 夹角 = 由动臂/斗杆/铲斗几何解算出的包含角 (落到处理数据的 include_angle_deg 列),
+# 本键是它的安全**下限** (夹角越小越危险), 单级判定:
+#   夹角 <= danger_deg -> 报警 (Danger / 红).
+# 校验: 0 = 未启用; 否则 0 < danger_deg <= 180 (越界视为未启用, 不报警).
+# 判定只看夹角读数本身是否有效 (angle_available), 与车身几何是否已标定无关
+# (未标定几何时夹角报警照常生效, issue-aa609d).
+# 现场核实安全角度后填写 (例: danger_deg=15);
+# 报警参数页保存后热发布 (无需重启).
+# 注: 旧版两级阈值 warning_deg 已删除 (ADR-022, 两级预警语义已并入下方
+#     [stroke] 行程双侧预警); 老设备文件里残留的该键由 serde 忽略, 不影响解析.
+[angle]
+danger_deg = 0.0
+
+# ========== 油缸行程映射 + 行程双侧预警 (issue-aa609d / ADR-022) ==========
+# 角度 -> 行程 双点线性映射, 用于主界面行程百分比与 mm 显示:
+#   夹角 <= min_angle_deg -> 行程 min_stroke_mm (百分比 0%)
+#   夹角 >= max_angle_deg -> 行程 max_stroke_mm (百分比 100%)
+#   区间内线性插值; 百分比 = (mm - min_stroke_mm) / (max_stroke_mm - min_stroke_mm) * 100
+# 映射四字段必须**同时**配置或**全为 0** (全 0 = 未配置 -> 回退几何解算, 出厂行为不变).
+# 校验: 映射齐全时 min_angle_deg < max_angle_deg 且 min_stroke_mm < max_stroke_mm.
+#
+# 行程双侧预警 (恒 Warning 级, 冷/热均与映射同源):
+#   small_warn_deg: 夹角 <= 该值 -> 小角预警 (主界面黄色 + CAN 0x380 byte 2)
+#                   小角侧额外: 落库 excavator_alarm_records (source=stroke_small)
+#   large_warn_deg: 夹角 >= 该值 -> 大角预警 (主界面黄色; **不落库、不上总线**)
+# CAN 0x380 byte 2 与夹角报警共用, 取较高者: 仅小角预警 -> 01; 夹角报警或
+#   两者同时活跃 -> 02 (外部控制器按单字节二态处理, 不区分是哪一侧)。
+# 各自 0 = 该侧未启用; 非 0 时必须落在 [min_angle_deg, max_angle_deg] 内,
+# 双侧同时启用时要求 small_warn_deg < large_warn_deg.
+#
+# 出厂示例值按 owner 口径 (行程最小角 30°=1500mm / 最大角 140°=2000mm);
+# 现场按实车油缸标定后修改.
+[stroke]
+min_angle_deg = 30.0
+min_stroke_mm = 1500.0
+max_angle_deg = 140.0
+max_stroke_mm = 2000.0
+small_warn_deg = 0.0
+large_warn_deg = 0.0
+
+[debounce]
+trigger_count = 5
+clear_count = 10
+
+[debounce.per_source.sensor_fault]
+trigger_count = 1
+clear_count = 1
+
+# ---------- CAN 0x480 五路传感器掉线 (spec D5: 10/20 = 1s / 2s @100ms 帧) ----------
+# 帧周期 100ms; 10 帧触发避免现场频繁误报, 20 帧解除避免抖动。
+# 代码默认已含同值, 此处显式列出使出厂文件自描述 (现场可逐路覆盖)。
+
+[debounce.per_source.sensor_offline_inlet_pressure]
+trigger_count = 10
+clear_count = 20
+
+[debounce.per_source.sensor_offline_return_pressure]
+trigger_count = 10
+clear_count = 20
+
+[debounce.per_source.sensor_offline_stick_angle]
+trigger_count = 10
+clear_count = 20
+
+[debounce.per_source.sensor_offline_boom_angle]
+trigger_count = 10
+clear_count = 20
+
+[debounce.per_source.sensor_offline_chassis_angle]
+trigger_count = 10
+clear_count = 20
+
+# ========== 抓斗高度 (issue-be7450; 单位: m; 0 = 未配置) ==========
+# 折臂尖端 / 抓头铰点 E 垂直向下到闭合抓斗最低点的高度。
+# 校验: 0 = 未配置; 否则 (0, 10.0] m 内的有限值 (上限依据几何参数上界
+#       h_root_m 2.0 + l_main_m 5.0 + l_fold_m 2.5 = 9.5 m, 取整 10.0)。
+# 该值不参与任何报警判定, 仅用于主界面「抓斗离地距离」指示
+#   = 当前高度 − 抓斗高度 (未配置时主界面不显示离地距离)。
+# 报警参数页保存后热发布 (无需重启); 本文件属设备自治件, deploy 不覆盖。
+#
+# weight_t = 抓斗自重 (t; 0 = 未配置)
+# 校验: 0 = 未配置; 否则 (0, 20.0] t 内的有限值。
+# 用途: 参与负荷率计算 —— 判据重量 = 称重净重 + weight_t
+#   (抓斗自重同样压在油缸上, 不计入会低估约一个斗重);
+#   主界面大字/历史表/累计斗数仍显示净重, 主界面负荷率下方单列「斗重」提示。
+[bucket]
+height_m = 0.0
+weight_t = 0.0

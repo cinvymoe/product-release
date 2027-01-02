@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:grabber
+# class: versioned
 # 抓料机 CAN 采集配置 (grabber-can-io)
 #
 # 协议口径 (2026-09-14 现场核实修正; change: grabber-angle-signal-semantics):

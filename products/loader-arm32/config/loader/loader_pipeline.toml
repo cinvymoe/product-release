@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:loader
+# class: versioned
 # 装载机管道配置 (loader pipeline)
 #
 # 包含采集、重试、存储、数据库等全部运行时参数
@@ -95,6 +98,11 @@ enabled = true
 # 行数上限保留: loader_weighing_records 最多保留 100,000 行 (按 id 保留最新),
 # 超出部分由 writer 自动清理
 max_rows = 100000
+
+[storage.operation_log]
+# 操作记录独立库 (loader_operation_log.db) 行数上限: 保留最近 10000 条, 超出删除最旧
+# 缺段/缺键/非法/≤0 按 10000 处理并告警
+max_rows = 10000
 
 # ========== 数据库配置 ==========
 [database]

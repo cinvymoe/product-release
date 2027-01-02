@@ -1,0 +1,15 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: device
+# 正面吊重量标定组: 固定空载组 + 最多 9 个重物静态组。
+# 空载组经单步扫掠拟合 M_empty = a_nm·cos(theta); 重物组拟合 W = a·W_calc + b。
+# 出厂空载/重物均未标定, a=1、b=0 仅是恒等占位; 必须在实机完成空载/重物标定后投产。
+[weight]
+correction_a = 1.0
+correction_b = 0.0
+loaded_calibrated = false
+groups = []
+
+[weight.empty]
+calibrated = false
+a_nm = 0.0

@@ -1,0 +1,30 @@
+# composed-by: config-compose.py
+# layers: vehicle:loader
+# class: device
+# 称重运行参数 (设备自治机台文件: make push-config 不推送, 升级不覆盖)
+[weighing]
+# 自动/手动模式 (true=自动)
+auto_mode = true
+# 最小记重量 (吨)，低于此不累计
+min_weight = 0.050
+# 皮重 (吨)
+tare_weight = 0.0
+# 报警重量 (吨) - 还需装载低于此值时报警
+alarm_weight = 5.0
+# 预警百分比 (相对目标重量, 主界面进度条变黄阈值 + 蜂鸣器预警音)
+warning_percent = 80.0
+# 报警百分比 (相对目标重量, 主界面进度条变红阈值 + 蜂鸣器报警音)
+alarm_percent = 100.0
+# 分度值 (吨)
+division = 0.02
+# 目标装载量 (吨)
+target_weight = 50.0
+# 最大斗数记录
+max_buckets = 10
+
+# 定时去皮提醒 (设备自治；仅接受 30/40/50/60 分钟，缺省或非法按关 + 30 处理)
+[timed_tare]
+# 是否开启定时去皮提醒
+enabled = false
+# 提醒间隔 (分钟)
+interval_minutes = 30

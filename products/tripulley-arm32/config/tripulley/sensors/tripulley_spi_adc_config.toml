@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: versioned
 # 三滑轮汽车吊 SPI ADC (AD7689 via Linux IIO) 配置 — 4 路模拟量通道
 # 与 folding/loader/truckcrane 的 SPI 配置分离部署, 勿合并; 防过卷开关走独立 GPIO 配置。
 [spi_adc]

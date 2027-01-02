@@ -1,0 +1,13 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: device
+# 三滑轮汽车吊车身参数 (设备自治件; release 不覆盖)
+# ADR-033 决策 8 (2026-11-27 修订): 保留 Z (幅度零点水平偏移) 与 H (臂根铰点离地高度)。
+# h_m: 臂头高度 H + 臂长·sinθ 的基准; 0 = 未配置 (主界面高度显示 "--")。
+# max_boom_length_m: 完全伸出时的臂长 (m), 0 = 未设置;
+#   由「车身参数」页保存, 驱动简图满伸比例; 出厂 tripulley_boom_range.toml
+#   仍是臂长越界门的权威。
+[vehicle]
+z_m = 0.0
+h_m = 0.0
+max_boom_length_m = 0.0

@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane
+# class: versioned
 # legacy：油压汽车吊有杆腔（回油侧）油压两点标定（历史文件），物理单位 MPa。
 # `CalibrationSet` 仍加载本文件以保持文件/桥回退兼容，但压力换算与有效门不再读取：提升/有杆腔压力按 loader range 映射
 # （AD 13000→0、AD 65535→[cylinder].range 压力传感器量程 MPa），本文件不参与压力显示，

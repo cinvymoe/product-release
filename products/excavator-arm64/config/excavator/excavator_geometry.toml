@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:excavator
+# class: versioned
 # 挖掘机几何参数 (excavator geometry)
 #
 # 参考姿态 8 个现场测量值 + 油缸铭牌 + 物料重心偏移

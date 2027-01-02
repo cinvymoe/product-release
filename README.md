@@ -1,15 +1,16 @@
 # 产品发布仓 (product-release)
 
-`rust_crane` 的 **git submodule**，对外发布产品用。只包含出厂交付所需的六类内容：
+`rust_crane` 的 **git submodule**，对外发布产品用。只包含出厂交付所需的内容：
 
 | # | 内容 | 位置 | 是否入 git |
 |---|---|---|---|
 | 1 | 平台烧录文件 (arm32 + arm64) | `flash/rk3506/` `flash/rk3568-s962/` | 清单入 git，`update.img`/`*.bin`/`image/` 走制品通道 |
 | 2 | 烧录工具 (Linux + Windows) | `tools/linux/` `tools/windows/` | ✅ 入 git |
-| 3 | 产品文件 | `products/<product>-<arch>/` | 清单/配置入 git，运行时走制品通道 |
-| 4 | 产品自定义文件 (公司 / APN / MQTT) | `custom/` | ✅ 模板入 git |
+| 3 | 产品文件 | `products/<车型>-<架构>/` | 清单/出厂集入 git，运行时走制品通道 |
+| 4 | 车型定制 (由主仓出厂快照按车型生成) | `custom/` | 示例入 git |
 | 5 | Windows 烧录支持 | `deploy/factory-deploy.ps1` | ✅ 入 git |
 | 6 | 只支持 factory 部署 | `deploy/factory-deploy.sh` / `.ps1` | ✅ 入 git |
+| 7 | 车型清单 (唯一产品来源) | `vehicles.tsv` | ✅ 入 git (主仓出厂快照产出) |
 
 ## 交付流程（交付端只做三步）
 
@@ -25,34 +26,30 @@ Windows (PowerShell, **管理员**):
 .\deploy\factory-deploy.ps1 -Product loader
 ```
 
+出厂部署按三步推：**程序** → **出厂集**（`products/<车型>-<架构>/config/**`）→ **定制盖上**（`custom/<车型>/<定制>/config/**`）。车型、架构、板型、crate 都读发布仓根的 `vehicles.tsv`，不在脚本里写死；要选定制加 `--custom <定制>` / `-Custom <定制>`（须在该车型 `customs` 里，见[车型定制](#车型定制custom)）。
+
 ## 入口（Makefile / 引导）
 
 ```bash
-make                                    # 交互终端: 进入部署引导 (选产品 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认)
-make deploy PRODUCT=<产品> [修饰符]      # 先 sync.sh 同步制品，再 sudo ./deploy/factory-deploy.sh --product <产品>
+make                                    # 交互终端: 进入部署引导 (选车型 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认)
+make deploy PRODUCT=<车型> [修饰符]      # 先 sync.sh 同步制品，再 sudo ./deploy/factory-deploy.sh --product <车型>
 make guide                              # 直接进入部署引导
-make help                               # 用法/产品/修饰符/保护说明 (非交互裸 make 同样打印帮助并退出 0)
+make help                               # 用法/车型/修饰符/保护说明 (非交互裸 make 同样打印帮助并退出 0)
 ```
 
-- 8 个产品: `folding` `loader` `grabber` `truckcrane` `reachstacker` `tripulley` `excavator` `lorrycrane`
-- `make deploy` 透传修饰符: `CUSTOM`→`--custom`、`BOOT`→`--boot`、`STRATEGY`→`--strategy`、`LOAD_CHARTS`→`--load-charts`（`truckcrane` / `lorrycrane`）、`SKIP_FLASH=1`→`--skip-flash`、`SKIP_VERIFY=1`→`--skip-verify`、`DRY_RUN=1`→`--dry-run`、`YES=1`→`--yes`；`SERIAL=<序列号>` 作为 `ANDROID_SERIAL` 传给 adb；`SKIP_SYNC=1` 跳过 `deploy/lib/sync.sh`。缺 `PRODUCT` 或产品非法会报错并列出 8 个产品。不重写 `sync.sh` / `factory-deploy.sh` 的部署与保护逻辑。
-- `./deploy/factory-deploy.sh --guide` 或在交互终端不带参数直接运行 `./deploy/factory-deploy.sh` 进入同一引导（取消/EOF 退出 0，Ctrl+C 退出 130；破坏性部署额外确认输入 `YES`）；非交互无参仍报错并列出 8 个产品。
-- Windows: `.\deploy\factory-deploy.ps1` 不带任何参数且在交互终端运行时进入同样的引导（选 8 产品 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认）；非交互无参仍报错。
+- 产品清单读发布仓根 `vehicles.tsv`（唯一产品来源，主仓出厂快照产出、每次快照覆盖；仓里带一份，新 clone 就能 `--list` / `make`；列为 `id`、`model`、`arch`、`board`、`crate`、`prefix`、`torque`、`customs`、`default_custom`）。`./deploy/factory-deploy.sh --list` / `-List` 列出车型；新增车型只需快照多一行，脚本与 `Makefile` 不改。
+- `make deploy` 透传修饰符: `CUSTOM`→`--custom`、`BOOT`→`--boot`、`STRATEGY`→`--strategy`、`LOAD_CHARTS`→`--load-charts`（清单 `torque = 1` 且带载荷表库的车型）、`SKIP_FLASH=1`→`--skip-flash`、`SKIP_VERIFY=1`→`--skip-verify`、`DRY_RUN=1`→`--dry-run`、`YES=1`→`--yes`；`SERIAL=<序列号>` 作为 `ANDROID_SERIAL` 传给 adb；`SKIP_SYNC=1` 跳过 `deploy/lib/sync.sh`。缺 `PRODUCT`、车型不在清单里、`CUSTOM` 不在该车型 `customs` 里都会报错并列出清单车型。不重写 `sync.sh` / `factory-deploy.sh` 的部署与保护逻辑。
+- `./deploy/factory-deploy.sh --guide` 或在交互终端不带参数直接运行 `./deploy/factory-deploy.sh` 进入同一引导（取消/EOF 退出 0，Ctrl+C 退出 130；破坏性部署额外确认输入 `YES`）；非交互无参仍报错并列出清单车型。
+- Windows: `.\deploy\factory-deploy.ps1` 不带任何参数且在交互终端运行时进入同样的引导（选车型 → 补参数 → 设备/序列号 → 本次计划 + 注意事项 → 确认）；非交互无参仍报错。
 
 ## 产品与自启文件
 
-| 产品 | 架构 / 板型 | crate | 自启文件 (`deploy/device/`) |
-|---|---|---|---|
-| `folding` | arm32 / rk3506 | `qt-app-folding` | `pre_init-S10qt-app-folding` |
-| `loader` | arm32 / rk3506 | `qt-app-loader` | `pre_init-S10qt-app-loader` |
-| `truckcrane` | arm32 / rk3506 | `qt-app-truckcrane` | `pre_init-S10qt-app-truckcrane` |
-| `lorrycrane` | arm32 / rk3506 | `qt-app-lorrycrane` | `pre_init-S10qt-app-lorrycrane` |
-| `tripulley` | arm32 / rk3506 | `qt-app-tripulley` | `pre_init-S10qt-app-tripulley` |
-| `grabber` | arm64 / rk3568-s962 | `qt-app-grabber` | `kiosk-launch-grabber.sh` |
-| `reachstacker` | arm64 / rk3568-s962 | `qt-app-reachstacker` | `kiosk-launch-reachstacker.sh` |
-| `excavator` | arm64 / rk3568-s962 | `qt-app-excavator` | `kiosk-launch-excavator.sh` |
+车型的架构、板型、crate 分别取 `vehicles.tsv` 的 `arch`、`board`、`crate` 列，自启脚本各架构共用一份，设备上的安装名不变：
 
-ARM32 自启推送到 `/etc/init.d/pre_init/S10qt-app-<产品>`；ARM64 自启推送到 `$DEVICE_DIR/kiosk-launch.sh`。
+| 架构 | 发布仓脚本 (`deploy/device/`) | 设备上的安装名 |
+|---|---|---|
+| arm32 | `pre_init-S10qt-app`（从安装名 `S10qt-app-<车型>` 取车型，可选 `PRODUCT=<车型>` 覆盖） | `/etc/init.d/pre_init/S10qt-app-<车型>` |
+| arm64 | `kiosk-launch-arm64.sh`（模板；安装时在 shebang 后插入 `PRODUCT=<车型>`） | `$DEVICE_DIR/kiosk-launch.sh` |
 
 ## Boot 变体（开机画面）
 
@@ -98,14 +95,14 @@ make release-tag TAG=vX.Y.Z
 
 缺省 `sync.sh` 只同步 `flash/*` 与各产品当前文件（`products/<product>-<arch>/` 根及 `usb/` 根下的 `upgrade.tar.gz`、`upgrade.sha256`、`manifest.json`），跳过 `usb/` 下的历史 tag 目录。
 
-## 载荷表工况（truckcrane / lorrycrane）
+## 载荷表工况（力矩车型）
 
-载荷表库按产品放在 `products/<product>-arm32/load-charts/`（`load-charts.toml` + CSV）：`truckcrane` 在 `products/truckcrane-arm32/load-charts/`，`lorrycrane` 在 `products/lorrycrane-arm32/load-charts/`（由主仓 `config/<product>/load-charts/` 逐字节同步入 git；`products/lorrycrane-arm32/` 由首次正式出包生成，发布仓当前未预置该产品目录）。库不进 `config/`，普通 `push` / `deploy` 不会推送它，也不会覆盖现场载荷表 `<prefix>_load_charts.toml` 与工况选择 `<prefix>_working_condition.toml`（两者均为设备自治件；`truckcrane` 前缀 `truck_crane`，`lorrycrane` 前缀 `lorry_crane`）。
+载荷表库按车型放在 `products/<车型>-<架构>/load-charts/`（`load-charts.toml` + CSV），由主仓车型文件夹 `load-charts/` 逐字节同步入 git；当前发布仓预置 `products/truckcrane-arm32/load-charts/`，其余力矩车型随首次正式出包生成。哪些车型是力矩车型由 `vehicles.tsv` 的 `torque` 列决定（`1` 为是），落盘文件名前缀取 `prefix` 列（去掉尾部 `_`）。库不进 `config/`，普通 `push` / `deploy` 不会推送它，也不会覆盖现场载荷表 `<prefix>_load_charts.toml` 与工况选择 `<prefix>_working_condition.toml`（两者均为设备自治件）。
 
-仅 `truckcrane` / `lorrycrane` 支持载荷表参数；显式给其它产品传 `--load-charts` / `--list-load-charts`（或 `-LoadCharts` / `-ListLoadCharts`）会报错退出。
+载荷表参数只对清单 `torque = 1` 且发布仓带载荷表库的车型开放；给其它车型传 `--load-charts` / `--list-load-charts`（或 `-LoadCharts` / `-ListLoadCharts`）会报错退出。力矩车型没有库时出厂部署照常进行并提示「须手工拷贝」。
 
 ```bash
-# 列出可选工况（只读，不要求 artifacts / 设备 / adb；--product 省略时默认 truckcrane）
+# 列出可选工况（只读，不要求 artifacts / 设备 / adb；--product 省略时列出所有带库的力矩车型）
 ./deploy/factory-deploy.sh --product truckcrane --list-load-charts
 ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard,sany-spc100-front --dry-run
 ./deploy/factory-deploy.sh --product truckcrane --load-charts urv505wk-cnf-standard --yes
@@ -122,59 +119,49 @@ make release-tag TAG=vX.Y.Z
 
 - 未传 `--load-charts` / `-LoadCharts` 时：交互终端且未 `--yes` / `-Yes` 会打印带编号清单并提示输入逗号分隔编号或代号（支持编号、代号、混合；直接回车取清单 `default`；非法或空输入重输；EOF 报错退出）；非交互或带 `--yes` / `-Yes` 时取清单 `default`。
 - 显式传参时逗号分隔去空白；空字符串、空元素、未知代号、重复代号、含 `/` `\` `..` 的代号均报错退出并列出可用代号。
-- 出厂部署在 `custom` 覆盖之后、自启之前逐文件推送所选工况生成的两张 TOML：`truckcrane` 为 `config/truckcrane/calibration/truck_crane_load_charts.toml`（`[[tables]]` 按 key 字典序）与 `config/truckcrane/truck_crane_working_condition.toml`；`lorrycrane` 为 `config/lorrycrane/calibration/lorry_crane_load_charts.toml` 与 `config/lorrycrane/lorry_crane_working_condition.toml`（`selected_key` 取用户传入顺序第一项，缺省取清单 `default` 第一项）。`--dry-run` / `-DryRun` 只打印所选工况、`selected_key`、生成文件与推送计划，不调用 adb。
+- 出厂部署在定制盖上之后、自启之前逐文件推送所选工况生成的两张 TOML：`config/<车型>/calibration/<prefix>_load_charts.toml`（`[[tables]]` 按 key 字典序）与 `config/<车型>/<prefix>_working_condition.toml`，如 `truckcrane` 为 `config/truckcrane/calibration/truck_crane_load_charts.toml` 与 `config/truckcrane/truck_crane_working_condition.toml`（`selected_key` 取用户传入顺序第一项，缺省取清单 `default` 第一项）。`--dry-run` / `-DryRun` 只打印所选工况、`selected_key`、生成文件与推送计划，不调用 adb。
 - 清单中 `hook_deducted = false` 表示原表未扣 50 kg 吊钩及索具/附件重量（如 URV505WK-CNF 原图口径），现场须按实际钩重核定；`kind = "sample"` 为开发/台架测试样本，非本机额定能力。
 
 ## 目录
 
-```
+```text
 product-release/
-├── Makefile                      # make 入口 (裸 make 引导 / deploy / guide / help)
+├── Makefile                      # make 入口 (裸 make 引导 / deploy / guide / help；车型读 vehicles.tsv)
+├── vehicles.tsv                  # ⑦ 车型清单 (唯一产品来源，主仓出厂快照产出；仓里带一份，快照时覆盖)
 ├── flash/                       ① 平台烧录文件（板型目录，镜像走 artifacts/）
 │   ├── rk3506/{manifest.toml,parameter.txt,md5sum.txt,boot-variants.toml}  arm32
 │   └── rk3568-s962/manifest.toml                            arm64
 ├── tools/                       ② 烧录工具
 │   ├── linux/{upgrade_tool,rkdeveloptool}
 │   └── windows/{upgrade_tool_v2.46.zip,RKDevTool-*.zip,DriverAssitant_v5.13.zip}
-├── products/<product>-<arch>/   ③ 产品文件（清单入 git，运行时走 artifacts）
+├── products/<车型>-<架构>/       ③ 产品文件（清单入 git，运行时走 artifacts）
 │   ├── manifest.json            # 运行时文件清单 (path + sha256)
-│   ├── config/                  # 出厂配置快照（不含设备自治件）
-│   ├── load-charts/             # truckcrane/lorrycrane 载荷表库 (load-charts.toml + CSV，入 git)
+│   ├── config/                  # 出厂集（随版本走 + 设备上自己改的初始值，不带现场数据）
+│   ├── load-charts/             # 力矩车型的载荷表库 (load-charts.toml + CSV，入 git)
 │   └── usb/upgrade.sha256       # 最小 USB 升级包的校验值
-├── custom/                      ④ 产品自定义（公司 / APN / MQTT 模板）
+├── custom/                      ④ 车型定制（主仓出厂快照按车型生成，入 git）
+│   ├── <车型>/<定制>/config/**    # 出厂部署第三步逐文件盖到设备 config/ 下的那几份（只收与出厂集默认有差异的定制）
+│   └── example/                 # 版式示例 (部署脚本不读)
 ├── deploy/                      ⑤⑥ 部署脚本
 │   ├── factory-deploy.sh        # Linux
 │   ├── factory-deploy.ps1       # Windows
+│   ├── factory-deploy-selftest.sh  # 出厂部署自测（假 adb + 临时骨架，不碰设备）
 │   ├── lib/sync.sh              # 制品通道同步
-│   └── device/                  # 设备侧 init 脚本模板 (8 产品自启映射见上)
+│   └── device/                  # 设备侧脚本 (ARM32 pre_init-S10qt-app 共用一份; ARM64 kiosk-launch-arm64.sh 模板)
 └── artifacts/                   制品通道（.gitignore 整目录，仅留 MANIFEST.sha256）
 ```
 
-## 产品自定义（公司 / APN / MQTT）
+## 车型定制（custom/）
 
-`custom/example/` 是模板，按客户复制一份：
+`custom/<车型>/<定制>/` 由主仓出厂快照按车型定制生成，不手写；`custom/example/` 只是版式示例（见 [custom/example/README.md](custom/example/README.md)）。可选哪几套、默认哪一套登记在 `vehicles.tsv` 的 `customs` / `default_custom` 列。同名定制会被多个车型共用（每个车型都有 `standard`），所以定制目录按车型分，不堆在 `custom/<定制>/`。
 
-```bash
-cp -r custom/example custom/acme
-# 改 custom/acme/config/shared/system/company.toml 的 company_id
-# 改 custom/acme/config/<product>/<product>_mqtt.toml 的凭据
-# 改 custom/acme/apn 的内容
-```
+部署时带 `--custom <定制>`（Windows `-Custom <定制>`），名字不在该车型 `customs` 里就报错退出、不碰设备。三步里的第三步：把 `custom/<车型>/<定制>/config/` 逐文件盖到设备 `config/` 下。
 
-部署时带 `--custom acme`（Windows `-Custom acme`），脚本会：
+主仓快照只给「与出厂集默认有差异」的定制出目录（git 存不了空目录），与默认逐字节一致的定制（通常就是 `standard`）没有目录：`--custom` 指到该车型的默认定制而没有目录时按「没有要盖的文件」继续；别的定制缺目录则在擦除设备前报错退出。不带 `--custom` 最省事，此时设备上留的是出厂集里按 `default_custom` 拼好的那份，脚本会打印用的是哪个默认定制。
 
-1. 把 `custom/acme/config/` 逐文件覆盖到设备 `config/` 下
-2. 把 `custom/acme/apn` 写进设备 `/etc/ec200a-apn`
+旧手写 custom 里的 `apn` 这类非配置预填这次不搬：新定制只放功能开关拼出来的配置，出厂部署不再写设备 `/etc/ec200a-apn`。账号、密码这类设备自治值不随主仓快照进定制。
 
-| 文件 | 作用 | 出厂默认 |
-|---|---|---|
-| `config/shared/system/company.toml` | 公司标识（`comnav` / `seezol`） | 见 `products/*/config/shared/system/` |
-| `config/<product>/*mqtt*.toml` | MQTT 服务器与凭据 | 空（出厂不带凭据，见下） |
-| `apn` | 4G APN | `mobile` |
-
-MQTT 凭据出厂默认不带：设备首次启动生成空凭据文件，凭据没配齐不建连。填法两种——在设备的 MQTT 设置卡上填；或把 `custom/example/config/shared/system/mqtt.example.toml` 复制成 `custom/<代号>/config/<product>/<product>_mqtt.toml` 填好，出厂部署时 `--custom` 预填。密码轮换在 MQTT 服务器后台做，换完在设置卡重填。
-
-`custom/<代号>/` 已加入 `.gitignore`（只有 `example/` 入 git），真实凭据不会进仓。
+MQTT 凭据：出厂集里的 `products/<车型>-<架构>/config/<产品>/*_mqtt.toml` 带空凭据初值（`username` / `password` / `client_id` 均为空），缺文件时程序首次启动也会生成空默认。普通推送 / 升级包不碰设备上已配的凭据；凭据没配齐不建连。填法两种——在设备的 MQTT 设置卡上填；或交付端把填好的 `*_mqtt.toml` 放进 `custom/<车型>/<定制>/config/<产品>/`，出厂部署时 `--custom` 预填。密码轮换在 MQTT 服务器后台做，换完在设置卡重填（或重新 `--custom` 预填）。真实凭据不要提交进发布仓。
 
 ## 制品通道（内网 NAS）
 
@@ -201,6 +188,12 @@ MQTT 凭据出厂默认不带：设备首次启动生成空凭据文件，凭据
 
 ```bash
 bash deploy/lib/sync-selftest.sh
+```
+
+**出厂部署回归自检**（假 adb + 临时骨架，不碰真设备、不联网）：读 `vehicles.tsv` 的三步推送顺序与文件集、按车型出的定制目录（同名定制只上本车型那一份；默认定制没有目录就不盖）、载荷表、自启安装名、仓库自带的 `vehicles.tsv` 能被 `--list` 读出，以及缺 `vehicles.tsv`（退出 1）、非法 `--custom`（退出 1）、非默认定制缺目录（退出 3）、冷启动验收失败（退出 4）都按约定退出：
+
+```bash
+bash deploy/factory-deploy-selftest.sh
 ```
 
 ## 上传（自动化）
@@ -279,7 +272,7 @@ make release-automation ACTION=upload TAG=vX.Y.Z-<产品> CONFIG=<config.env> DR
 
 ```bash
 make release-stage PRODUCT=loader          # 单产品
-make release-stage ALL=1                   # 全部 8 产品
+make release-stage ALL=1                   # 全部车型（同时产出 vehicles.tsv 与各车型 custom/）
 make release-stage PRODUCT=loader DRY_RUN=1
 ```
 

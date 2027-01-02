@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane
+# class: versioned
 # 油压汽车吊采集管道配置
 # raw/filtered 双管道常驻采集 (滤波计算 + 内存广播); 落库由「采集会话」热挂载控制:
 # 默认不写 truck_crane_raw_data/truck_crane_filtered_data, 开始采集后写入会话文件。

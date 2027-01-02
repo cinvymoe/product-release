@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: versioned
 # 声音输出配置 (issue-3f9a2c)
 #
 # backends: 启用的声音后端列表 —— aplay | pwm
