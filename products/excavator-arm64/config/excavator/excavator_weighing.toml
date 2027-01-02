@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:excavator
+# class: versioned
 # 挖掘机高度称重窗配置 (excavator weighing)
 #
 # 称重规则 (owner 定稿): 高度窗口 [weighing_height_m − weighing_window_m,
@@ -21,7 +24,7 @@
 # 重量 (见 record_interval_ms), 与出数解耦。未标定 (weight_valid=false) 时
 # 重量列写 0.00。底座已停止喂入超载表 (C3), 额定载荷/载荷率记 NULL
 # (力矩超载已停用, ADR-045)。
-# 修改后重启生效
+# 保存后热更新（6 项界面参数）
 
 # 主界面称重高度线 (m): 臂架图上的水平线可拖动 (0.00–12.00, 步进 0.05),
 # 默认 2.00; 拖动后点「保存」写回本文件, 重启沿用。称重窗口的上沿。
@@ -59,3 +62,35 @@ record_interval_ms = 5000
 # 回 0 重量比例 (默认 0.70): 重量条件阈值 =
 # max(end_weight_t 0.02 t, 本斗重量 × drop_ratio)。
 drop_ratio = 0.70
+
+# ---- issue-422 速度摩擦补偿 / 平稳筛选 / 锚点拟合 (新增 8 键) ----
+# 以下 4 键可在重量标定页「称重参数」区界面修改, 保存后写入本文件并立即热更新:
+
+# 速度估计滑窗 (ms, 默认 300): 过去该窗内浮点主臂角做最小二乘直线斜率
+# 得 omega_main, v_cyl = d_cyl(theta_main) * omega_main。
+speed_window_ms = 300
+
+# 速度残差阈值 (m, 默认 0.020): 窗内折算油缸位移对时间线性拟合的 RMS
+# 残差超过本值即判动作不平稳。
+steady_speed_residual_mps = 0.020
+
+# 推力变化率阈值 (t/s, 默认 2.0): 推力随时间变化率超过本值即判动作不平稳。
+steady_thrust_rate_tons_per_s = 2.0
+
+# 锚点自动拟合最小速度跨度 (m/s, 默认 0.030): 已扫次数 >= min_anchor_sweeps
+# 且 (max_v - min_v) >= 本值才自动做二次拟合。
+calib_min_speed_span_mps = 0.030
+
+# 以下 4 键仅 TOML 可配 (界面不暴露):
+
+# 油缸速度异常上限 (m/s, 默认 0.50): |v_cyl| 超过本值则 speed_valid=false。
+speed_max_mps = 0.50
+
+# 每个重量锚点 FIFO 保存的原始点上限 (默认 30)。
+max_anchor_points = 30
+
+# 重量锚点数量上限 (默认 20, 含空载 0.0 t)。
+max_anchors = 20
+
+# 每个锚点触发自动拟合所需的最少扫掠次数 (默认 3)。
+min_anchor_sweeps = 3

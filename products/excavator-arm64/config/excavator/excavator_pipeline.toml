@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:excavator
+# class: versioned
 # 挖掘机管道配置 (excavator pipeline, 按组多 raw pipeline)
 #
 # [database].path: SQLite 文件路径 (/userdata 大分区, 23G; rootfs 仅 1.1G);

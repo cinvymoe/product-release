@@ -1,9 +1,97 @@
 {
   "product": "qt-app-excavator",
+  "vehicle": "excavator",
   "arch": "arm64",
-  "version": "1.0.8",
-  "timestamp": "2026-12-23T23:54:07.108720+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T05:36:32.717225+00:00",
   "runtime_root": "artifacts/products/excavator-arm64/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 0,
+  "config": [
+    {
+      "path": "config/excavator/alarm/excavator_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "4cc2e13caa378fee3bfc789fc391688b2089e7fd977364bbcfe6503c12c1598f"
+    },
+    {
+      "path": "config/excavator/app_config.toml",
+      "class": "device",
+      "sha256": "de70fbfd81f9293beeae1f48503ef102e5574c504db13918f606e1063ab16ac5"
+    },
+    {
+      "path": "config/excavator/excavator_alarm.toml",
+      "class": "device",
+      "sha256": "9c6dbeac6e63bfc2e3a23229bec858d7bd16e15c08617683d923fecd60b7fe80"
+    },
+    {
+      "path": "config/excavator/excavator_cylinder.toml",
+      "class": "device",
+      "sha256": "877a19513bafd171526c4a485fb83272b927587f9e8564c915c569e4a5d1b7dd"
+    },
+    {
+      "path": "config/excavator/excavator_geometry.toml",
+      "class": "versioned",
+      "sha256": "82e3204d39ff815c52f0f536c7a26a05c408cab41d1cca31830a525cc7b25362"
+    },
+    {
+      "path": "config/excavator/excavator_mqtt.toml",
+      "class": "device",
+      "sha256": "75c08f2d1a7646bad88ffcfdedc0b65a9df7448d55e9ae368685da42ac955690"
+    },
+    {
+      "path": "config/excavator/excavator_pipeline.toml",
+      "class": "versioned",
+      "sha256": "b1c1cd9bab6c28a1f35184c5955ec04a066bef3c882136e6c9f22ee67a930d13"
+    },
+    {
+      "path": "config/excavator/excavator_theme.toml",
+      "class": "device",
+      "sha256": "b988156c7d568e566bcb6c358877e77b9a5826b5ba7018d1c3c9dfa916f2da7d"
+    },
+    {
+      "path": "config/excavator/excavator_vehicle.toml",
+      "class": "device",
+      "sha256": "3704b0abe36c233479e84a5003cff98d989cd85a160d9559e625b3d21864c745"
+    },
+    {
+      "path": "config/excavator/excavator_weighing.toml",
+      "class": "versioned",
+      "sha256": "07c466fc6dd4a7e1e171efcd61fb418a9cc2c22c44bb93844a08e663b96244c0"
+    },
+    {
+      "path": "config/excavator/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "457049b916c5c585085f1804cdae8d8a24c14d1be74865e8257857c32073e0d2"
+    },
+    {
+      "path": "config/excavator/overload_table.csv",
+      "class": "device",
+      "sha256": "c07611389ac7fbc8719ff071c8af8f3cce4ff44a562e22e0732a740789271669"
+    },
+    {
+      "path": "config/excavator/sensors/excavator_can_config.toml",
+      "class": "versioned",
+      "sha256": "ae64268e3e8052eb24b2ac1fe07803f74e5a9f13d67dbb3da5cf5df691c45759"
+    },
+    {
+      "path": "config/excavator/sensors/excavator_sensor_calibration.toml",
+      "class": "device",
+      "sha256": "013920d7609cfdfb040575743757c329c7fc7c0926690f9e71572b9602945c38"
+    },
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2871,7 +2959,7 @@
     },
     {
       "path": "qt-app-excavator",
-      "sha256": "be0dd3f508fe6d1b819caf47fb5e2e3856d770fce33b9c2ea2caf15b17964c51"
+      "sha256": "a8ad8bc30315e9b191c94b1c0e90f860260cfb3cc93ba7a2379ccd028dacf623"
     }
   ]
 }
