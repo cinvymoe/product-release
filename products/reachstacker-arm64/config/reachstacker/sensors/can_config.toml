@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: vehicle:reachstacker
+# class: versioned
 # 正面吊 CAN 采集配置 (配置驱动通道映射, 参照 grabber)
 #
 # 协议口径 (下位机 2026-11-17 实机):

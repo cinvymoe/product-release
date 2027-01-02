@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: versioned
 # legacy: 正面吊回油（有杆腔侧）油压两点标定 (历史文件), 单位 MPa; 同进油口径。
 [calibration]
 zero_ad = 13000

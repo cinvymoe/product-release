@@ -1,9 +1,117 @@
 {
   "product": "qt-app-reachstacker",
+  "vehicle": "reachstacker",
   "arch": "arm64",
-  "version": "1.0.8",
-  "timestamp": "2026-12-24T00:48:12.033717+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T06:09:07.687811+00:00",
   "runtime_root": "artifacts/products/reachstacker-arm64/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 1,
+  "config": [
+    {
+      "path": "config/reachstacker/alarm/reachstacker_alarm.toml",
+      "class": "versioned",
+      "sha256": "fcefe4c38b3d7a233bfdf432959f6b2078b128bdad2c46e3f487f75e030d3f53"
+    },
+    {
+      "path": "config/reachstacker/alarm/reachstacker_alarm_relay_output.toml",
+      "class": "versioned",
+      "sha256": "c7ce02d75c7df8a518256a56a696c6c84960236f3628bf3d757cbd1e15cc1a7a"
+    },
+    {
+      "path": "config/reachstacker/alarm/reachstacker_can_output.toml",
+      "class": "versioned",
+      "sha256": "f35fe08611c1b3b54ff7b3eb698e3954203d884ad57bab1e1c2a2aa70d500381"
+    },
+    {
+      "path": "config/reachstacker/alarm/reachstacker_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "e0be6e5c5c77eb50c20b1a29f8124131f96299e14e9241513232a888a4ec46a9"
+    },
+    {
+      "path": "config/reachstacker/app_config.toml",
+      "class": "device",
+      "sha256": "195274cf8a368af3ce8e843ab32ce23a51ba4d4c8ace913933797a7b15d689b9"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_boom_length.toml",
+      "class": "device",
+      "sha256": "e5a9c35b1b13049153f15b5e1bd09d06b3238ccf9b2892177d55d7a115a07ca4"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_lift_pressure.toml",
+      "class": "versioned",
+      "sha256": "1210404fb02387ab39b71a41335d3b3a31d4a0067df1ba7584454473965b63e4"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_main_boom_angle.toml",
+      "class": "device",
+      "sha256": "6dafc0a5c77ef2b8f4d512d3d6ca2437d2c33b56181b8e2a6c1429298ab8fba5"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_rated_load.csv",
+      "class": "versioned",
+      "sha256": "34fbda01a4525c696d06e6c9f5995798a1ebf781c4d617004152b6bc2e945810"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_rod_pressure.toml",
+      "class": "versioned",
+      "sha256": "2db58b3ae56194b4517ff443480bccfb15f2258908705bf4fd847b793bde01af"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_vehicle_params.toml",
+      "class": "device",
+      "sha256": "9b30543c11d3300788deaf0382dca6970a06dd51a1216f8d8bcb151a22b0bb25"
+    },
+    {
+      "path": "config/reachstacker/calibration/reachstacker_weight.toml",
+      "class": "device",
+      "sha256": "a921211b61b1ff3b9ad5720a55833e53b2a36ea52671da02a9115809ae70c21f"
+    },
+    {
+      "path": "config/reachstacker/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "a17c75e0d53c5ab26dbea5e898f93b74a0193046abd37fa6a83183ca62571f3c"
+    },
+    {
+      "path": "config/reachstacker/output/sound.toml",
+      "class": "versioned",
+      "sha256": "ff59068a20aadbdf618009d38c6ef460ef53792833de0e8f7722a48a09c4252e"
+    },
+    {
+      "path": "config/reachstacker/reachstacker_pipeline.toml",
+      "class": "versioned",
+      "sha256": "4cf5965bedfe6921fb7becd16de4c66aabbfb481fc4b13dd6096683717b5e496"
+    },
+    {
+      "path": "config/reachstacker/reachstacker_theme.toml",
+      "class": "device",
+      "sha256": "9a6821c0e0c62604cab3769a671eb328a2f2a8d96ce9c3b819dcb7d4921e99a4"
+    },
+    {
+      "path": "config/reachstacker/reachstacker_working_condition.toml",
+      "class": "device",
+      "sha256": "c82a02d708d46bc265338152892e0550354db3a6410631ecda03b324a0d13d44"
+    },
+    {
+      "path": "config/reachstacker/sensors/can_config.toml",
+      "class": "versioned",
+      "sha256": "d3794d14d4f41796f234e84478b5a7e6d3594980a775ad613ed3145373cf9a62"
+    },
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2871,7 +2979,7 @@
     },
     {
       "path": "qt-app-reachstacker",
-      "sha256": "93b0c14adddb7dede754e78fa102a0c2975118ae3019cfb0162c5e49c8dac1ac"
+      "sha256": "688261f06c95fd41c4a034688915046abc3ced159350c3113cb37806a45a4f23"
     }
   ]
 }

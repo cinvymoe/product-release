@@ -1,0 +1,27 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: device
+# 正面吊车身参数与变幅油缸标定 (单文件两表, 保存任一组时保留另一组)。
+# Z = 主臂铰点 b 到回转中心 O 的水平距离 (可负); H = b 点高度; L = 主臂基准长度。
+# 大臂可伸缩 (ADR-029 修订): 实际臂长来自采集通道 boom_length (两点标定后);
+# 这里的 L 仅当臂长通道失效时作回退默认值, min/max 表示伸缩范围 (载荷表 10.0~17.7 m)。
+# 出厂值迁移自旧 crane chassis_params.toml (h=2.0, B/C/E 同源)。
+[vehicle]
+z_m = 0.0
+h_m = 2.0
+l_m = 15.0                  # 历史固定臂长默认值; 现行不使用 (臂长通道失效 fail-closed)
+min_boom_length_m = 10.0
+max_boom_length_m = 17.7
+
+# 油缸铭牌: count 为缸数; diameter_cylinder / diameter_rod 单位 mm; range 单位 MPa。
+# 铰点几何 (m, 随主臂角解算力臂): B=cylinder_height_diff, C=cylinder_lower_horizontal,
+# E=cylinder_upper_horizontal。差压法等效旧 crane 的「(进油-回油)×活塞面积」:
+# 单缸缸径 300mm (A=0.07069 m²) + 杆径 1mm (A_rod≈A_bore)。
+[cylinder]
+count = 1
+diameter_cylinder = 300.0
+diameter_rod = 1.0
+range = 40.0
+cylinder_height_diff = 1.5
+cylinder_lower_horizontal = 2.5
+cylinder_upper_horizontal = 1.0

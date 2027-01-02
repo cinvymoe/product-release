@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:crane skeleton:reachstacker
+# class: versioned
 # 正面吊报警配置: 过载阈值 + 取消滞回 + 去抖 + 角度区间 + 标定完整性
 # 值须与 alarm-core 内嵌默认一致; 出厂阈值迁移自旧 crane alarm_thresholds.toml (moment 90/100, angle 0..85)。
 [overload]

@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: versioned
 # legacy: 正面吊进油（举升侧）油压两点标定 (历史文件), 物理单位 MPa。
 # `CalibrationSet` 仍加载本文件以保持文件/桥回退兼容, 但压力换算不读它:
 # 压力按 loader range 映射 (AD 13000→0, AD 65535→[cylinder].range MPa)。

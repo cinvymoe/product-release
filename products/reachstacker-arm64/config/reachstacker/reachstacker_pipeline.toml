@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:reachstacker
+# class: versioned
 # 正面吊 (reach stacker) 采集管道配置
 # 数据源 = 旧正面吊固定三帧 CAN (0x280 压力 / 0x180 位置 / 0x480 状态, ADR-029)。
 # 大臂可伸缩: 4 路通道 = 大臂角 + 大臂长度 + 进/回油压力 (0x180 带角度与臂长)。
