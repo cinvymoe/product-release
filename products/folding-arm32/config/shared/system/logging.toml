@@ -1,3 +1,4 @@
+# config-class: versioned
 # 全局日志配置文件
 # 
 # 此文件用于控制应用程序的日志输出行为

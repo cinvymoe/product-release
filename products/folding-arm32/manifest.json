@@ -1,9 +1,107 @@
 {
   "product": "qt-app-folding",
+  "vehicle": "folding",
   "arch": "arm32",
-  "version": "1.0.8",
-  "timestamp": "2026-12-24T00:19:16.869379+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T05:41:32.804625+00:00",
   "runtime_root": "artifacts/products/folding-arm32/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 0,
+  "config": [
+    {
+      "path": "config/folding/alarm/folding_alarm.toml",
+      "class": "versioned",
+      "sha256": "e83cf91da44326754a9308a0c56b03d886a5de9f968c83db9d8f652608d7bcab"
+    },
+    {
+      "path": "config/folding/alarm/folding_gpio_output.toml",
+      "class": "versioned",
+      "sha256": "d5b4ff59525d61ea53b8800b73e7c9bea8329cd966dd21f5ad3ded2c359f49dc"
+    },
+    {
+      "path": "config/folding/alarm/folding_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "0907ca0920ae27ec9000a89748b522a56d870240a29d17388d8b6f82efa8d2d9"
+    },
+    {
+      "path": "config/folding/app_config.toml",
+      "class": "device",
+      "sha256": "195274cf8a368af3ce8e843ab32ce23a51ba4d4c8ace913933797a7b15d689b9"
+    },
+    {
+      "path": "config/folding/calibration/folding_boom_length.toml",
+      "class": "versioned",
+      "sha256": "6ffa612672ac99eab53f889aef6e43b2611fc69df19150ec24f0dcacfad185d1"
+    },
+    {
+      "path": "config/folding/calibration/folding_fold_boom_angle.toml",
+      "class": "versioned",
+      "sha256": "b2b83e84605ae5c6f2a4864a58e41ed619d228429f8295cf94e626b4bb35bf18"
+    },
+    {
+      "path": "config/folding/calibration/folding_main_boom_angle.toml",
+      "class": "versioned",
+      "sha256": "db414ccbbca7a3973a2fd9057a46e215a61fa0c7caa313ecac352acd484b5601"
+    },
+    {
+      "path": "config/folding/calibration/folding_rated_load.csv",
+      "class": "versioned",
+      "sha256": "c39a00a5a0580564b00f7d7aa1b49853c3d8df3697cd77671c67788f099b2aed"
+    },
+    {
+      "path": "config/folding/calibration/folding_vehicle_params.toml",
+      "class": "versioned",
+      "sha256": "a1efad457b861ea410ba78da9220df5d8690b43cd2ad2ed10fd663441ec89a8a"
+    },
+    {
+      "path": "config/folding/calibration/folding_weight.toml",
+      "class": "versioned",
+      "sha256": "424bf6c4dffe52d9883770e1f50b6d501de9da32336d60bb4f8836b90778fd6e"
+    },
+    {
+      "path": "config/folding/folding_mqtt.toml",
+      "class": "device",
+      "sha256": "41bc6a51c29468c7ad101d5f7a36e180f2678c910168c8d89c49be74bd3e1d69"
+    },
+    {
+      "path": "config/folding/folding_pipeline.toml",
+      "class": "versioned",
+      "sha256": "867636b0d0a116dd36b5cf8ac965124ab15ab8d1073593427e5633150bfd3148"
+    },
+    {
+      "path": "config/folding/folding_theme.toml",
+      "class": "versioned",
+      "sha256": "24f4a56ae0ad30338fb84f20a0a2c7aeb5a6ffbd89e4f0ce4a76129a96ab088c"
+    },
+    {
+      "path": "config/folding/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "a17c75e0d53c5ab26dbea5e898f93b74a0193046abd37fa6a83183ca62571f3c"
+    },
+    {
+      "path": "config/folding/sensors/folding_spi_adc_config.toml",
+      "class": "versioned",
+      "sha256": "7bd948eef42b9467d678fdc5f8f0df841e4ceaeea1625d542c9c7273aef9e3da"
+    },
+    {
+      "path": "config/folding/sensors/folding_spi_adc_observe8.toml",
+      "class": "versioned",
+      "sha256": "4b1236ddef598e4299741a87bc523e3e8dcd98d3c43cc6ca6ac10bdbf6eceeb1"
+    },
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2715,7 +2813,7 @@
     },
     {
       "path": "qt-app-folding",
-      "sha256": "c862b119e07c0d9e477e1982e2bd2ea6cbd0b74ca8ba5c297154beef8429d616"
+      "sha256": "63343c4069740a351be7d04f79e4d6e80f442612b236fa948e0135bb111027e6"
     }
   ]
 }
