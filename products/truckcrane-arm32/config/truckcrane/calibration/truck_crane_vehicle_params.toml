@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane
+# class: versioned
 # 油压汽车吊车身参数与变幅油缸标定（单文件两表，保存任一组时保留另一组）。
 # Z = 主臂铰点 b 到回转中心 O 的水平距离（可负）；H = b 点高度；L = 主臂基准长度。
 # 后续 process stage 使用 Z/H/L 计算单伸缩臂幅度与高度，单位均为米。

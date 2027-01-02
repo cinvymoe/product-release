@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane
+# class: versioned
 # 油压汽车吊重量标定：出厂空组模板（当前 v2 多臂长格式）。
 # 空载组按臂长写 [[weight.empty_groups]]（M_empty = a_nm·cosθ + 摩擦曲线 M_fric(θ)）；
 # 重载组按臂长写 [[weight.loaded_groups]]（上行/下行两条 0.1° 越力曲线）。

@@ -1,9 +1,107 @@
 {
   "product": "qt-app-truckcrane",
+  "vehicle": "truckcrane",
   "arch": "arm32",
-  "version": "1.0.8",
-  "timestamp": "2026-12-24T03:14:57.392028+00:00",
+  "version": "1.0.9",
+  "timestamp": "2027-01-02T06:23:44.041387+00:00",
   "runtime_root": "artifacts/products/truckcrane-arm32/runtime",
+  "customs": [
+    "standard"
+  ],
+  "default_custom": "standard",
+  "torque": 1,
+  "config": [
+    {
+      "path": "config/shared/system/company.toml",
+      "class": "versioned",
+      "sha256": "b55794b5bec5ac25d275d0f9bd562abb095fe3f49710a9c6583c06dcac21e1bc"
+    },
+    {
+      "path": "config/shared/system/logging.toml",
+      "class": "versioned",
+      "sha256": "e4cfa5716320445c133a388266f1cc861b3d4c08db6b49cb305e932c159695ba"
+    },
+    {
+      "path": "config/truckcrane/alarm/truck_crane_alarm.toml",
+      "class": "versioned",
+      "sha256": "84a7ef16c981a9d9f118a7d1b571e9cad45b60192372f217c8d01bd02f96d4e2"
+    },
+    {
+      "path": "config/truckcrane/alarm/truck_crane_gpio_output.toml",
+      "class": "versioned",
+      "sha256": "6ec57f1bba03eacc02d309a0dae65b75c8d03b3634f3136a23c860676b0e1113"
+    },
+    {
+      "path": "config/truckcrane/alarm/truck_crane_output_mapping.toml",
+      "class": "versioned",
+      "sha256": "a5508736341b2ed2cb0eb15d76e0321add86b7567e98686d6c3d1e8774bdb610"
+    },
+    {
+      "path": "config/truckcrane/app_config.toml",
+      "class": "device",
+      "sha256": "195274cf8a368af3ce8e843ab32ce23a51ba4d4c8ace913933797a7b15d689b9"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_boom_length.toml",
+      "class": "versioned",
+      "sha256": "4bc8e77647c077a2fe15047efce0359ff41dc01e3bec9773ce17fff47287809d"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_lift_pressure.toml",
+      "class": "versioned",
+      "sha256": "26cf7e7316428dee30d082ee0fa126504147f3732d32e4194cb8063cddc0e1c7"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_main_boom_angle.toml",
+      "class": "versioned",
+      "sha256": "c3fb74bb2c8fe6732392aeda84ef256225ec4659d814ebe3132081417438bbf5"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_rod_pressure.toml",
+      "class": "versioned",
+      "sha256": "bf6b7fc781114a65edf4314b93d82430b79652830532654c6978c9dd6d28c20a"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_vehicle_params.toml",
+      "class": "versioned",
+      "sha256": "7d6a6e54903c2d09b708e8bb380b0f86faff6f6489b8c4f6bfec22295e2411f6"
+    },
+    {
+      "path": "config/truckcrane/calibration/truck_crane_weight.toml",
+      "class": "versioned",
+      "sha256": "35e95545be7004ed458daf44b8cb9e49fa9a35c59296e0f18a1ada5170cfc3fb"
+    },
+    {
+      "path": "config/truckcrane/output/buzzer.toml",
+      "class": "versioned",
+      "sha256": "a17c75e0d53c5ab26dbea5e898f93b74a0193046abd37fa6a83183ca62571f3c"
+    },
+    {
+      "path": "config/truckcrane/sensors/truck_crane_spi_adc_config.toml",
+      "class": "versioned",
+      "sha256": "b4792feaef7772b17a1e7051af3f410de77386c64f2f091e9f6db20f9e6ab24a"
+    },
+    {
+      "path": "config/truckcrane/truck_crane_mqtt.toml",
+      "class": "device",
+      "sha256": "b038a8e3abae2598aa884dd9a0a9ac218bb88ce86b92c265bde7677a4457a6ae"
+    },
+    {
+      "path": "config/truckcrane/truck_crane_pipeline.toml",
+      "class": "versioned",
+      "sha256": "8520d120ca9bac37df5ecc64d2902aec54322c91839073b144b1c9f8ceccb4a3"
+    },
+    {
+      "path": "config/truckcrane/truck_crane_theme.toml",
+      "class": "versioned",
+      "sha256": "24f4a56ae0ad30338fb84f20a0a2c7aeb5a6ffbd89e4f0ce4a76129a96ab088c"
+    },
+    {
+      "path": "config/truckcrane/truck_crane_working_condition.toml",
+      "class": "device",
+      "sha256": "f7fc9678551e2e6664db380c802ca4b451683eb3401e943c887329966c784585"
+    }
+  ],
   "files": [
     {
       "path": "fonts/DejaVuSans-Bold.ttf",
@@ -2715,7 +2813,7 @@
     },
     {
       "path": "qt-app-truckcrane",
-      "sha256": "a87407682ae6b37f98d4b364542c73b5733f55114c1628c01c1d6f05dcd0ee00"
+      "sha256": "0fc126e5aff8c00ca9966b176ab57f5cf35cd11160b5ab6377f934b08b70dd22"
     }
   ]
 }
