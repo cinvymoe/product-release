@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:crane vehicle:tripulley
+# class: versioned
 # Buzzer GPIO configuration
 # GPIO2_B5 (tripulley RK3506 baseline; verify pin on sample) → Linux GPIO pin 77
 

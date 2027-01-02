@@ -1,7 +1,13 @@
-# 三滑轮汽车吊 MQTT 遥测配置 (T9)
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: device
+# 三滑轮汽车吊 MQTT 遥测配置 (T9) — 设备自治机台文件: 普通推送/出厂配置快照/OTA 升级包均不携带、不覆盖;
+# 缺失时应用首次启动以空凭据默认值自动生成本文件。
 #
 # [mqtt] 连接凭据: client_id 留空/纯空白/test_2 时运行时回落硬件 ID
 # `TRIPULLEY-<16 位 HEX>` (序列号整串大写或 SHA-256 前 16 位; 无序列号用整 12 位 MAC, ADR-028);
+# username / password 为设备自治凭据: 出厂留空, 由现场在系统参数页 MQTT 设置卡填写, 不进仓库, 不设共享默认凭据;
+# 凭据未配齐 (为空或纯空白) 时设置卡照常可见, 但应用不建立 MQTT 连接, 填齐保存后自动连接 (配置文件热更新)。
 # enabled=false 不连 broker,
 # 顶栏在线灯恒为离线色, 本地采集/称重/报警不受影响。
 # [telemetry] 实时遥测: 固定周期上报 process 快照 (无变化检测);
@@ -11,8 +17,8 @@
 enabled = true
 host = "121.43.99.198"
 client_id = ""
-username = "sz001"
-password = "b7$G2&rK9!sP4#vX6@z"
+username = ""
+password = ""
 
 [telemetry]
 enabled = true

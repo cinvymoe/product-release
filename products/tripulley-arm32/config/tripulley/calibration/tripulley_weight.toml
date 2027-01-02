@@ -1,0 +1,17 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: device
+# 三滑轮汽车吊每钩多点 AD→单股张力标定 (设备自治件; release 不覆盖)
+# ADR-033: points 为 (AD 原始值, 已知总重量 t) 列表, 含空载零点;
+# 单股张力 T = weight_t / multiplier。T3 接入标定 UI/保存后写入本文件。
+# 出厂占位: 两钩均未标定 → 张力无效 (主界面显示 --), 重量恒 -- (T2)。
+
+[main]
+multiplier = 1.0
+calibrated = false
+points = []
+
+[aux]
+multiplier = 1.0
+calibrated = false
+points = []

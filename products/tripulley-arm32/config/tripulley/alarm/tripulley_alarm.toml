@@ -1,3 +1,6 @@
+# composed-by: config-compose.py
+# layers: skeleton:crane vehicle:tripulley
+# class: device
 # 三滑轮汽车吊报警配置: 过载阈值 + 取消滞回 + 去抖 (设备自治件, 部署不覆盖)
 # 阈值可由「设置 > 系统参数 > 报警阈值」现场修改; status_runner 按 mtime 热重载。
 [overload]

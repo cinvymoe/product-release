@@ -1,7 +1,10 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: versioned
 # 三滑轮汽车吊 (tripulley) GPIO 物理输出通道
 #
 # 6 路低电平有效 (active_low = true), 由 GpioOutputBackend (gpiod chardev) 驱动。
-# 出厂件: Makefile TRIPULLEY_CONFIG_FILES 自动纳入推送白名单。
+# 出厂件: 类 versioned, 生成清单 push = true 自动纳入推送 (见 config/compose/device-names.toml 类登记)。
 #
 # 缺失时进程内生成全部 enabled = false 的占位文件 (安全红线: 默认绝不点亮任何引脚);
 # 损坏时回退 Noop 输出 (只记录错误, 不碰硬件)。

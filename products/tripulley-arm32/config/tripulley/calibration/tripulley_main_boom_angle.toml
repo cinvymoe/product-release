@@ -1,0 +1,11 @@
+# composed-by: config-compose.py
+# layers: skeleton:tripulley
+# class: device
+# 三滑轮汽车吊主臂水平夹角两点标定 (设备自治件; release 不覆盖)
+# 出厂占位: 未标定 → process 输出角度无效 (主界面显示 --), 现场标定后生效。
+[calibration]
+zero_ad = 0
+zero_value = 0.0
+scale_ad = 0
+scale_value = 0.0
+calibrated = false
