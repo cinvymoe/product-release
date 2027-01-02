@@ -1,0 +1,31 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane vehicle:lorrycrane
+# class: device
+# MQTT 上行配置 (设备自治机台文件: 普通推送/具名包/出厂配置快照均不携带本文件,
+# 旧/新版本升级均不覆盖设备现场副本; 缺失时应用首次启动以空凭据默认值自动生成)
+# 凭据未配齐 (username/password 为空或纯空白) 时系统参数页 MQTT 设置卡可见但不会建连;
+# 由现场 MQTT 设置卡保存或出厂 custom/<代号>/config/lorrycrane/lorry_crane_mqtt.toml
+# 预填完整凭据后, 保存或 5s 轮询热更新自动连接。请勿写入共享默认凭据。
+# 连接用于 OTA 升级下载 + 实时数据遥测上传 (Supervisor run_with_writer 入口;
+# [telemetry].enabled=false 仅停遥测, OTA 不受影响)
+[mqtt]
+# 服务器地址 (IP 直连, 避免设备 DNS 解析超时)
+host = "121.43.99.198"
+# MQTT 总开关 (OTA + 遥测; true 时系统参数页 MQTT 卡与顶栏联网图标可见;
+# 实际连接另需 username/password 配齐)
+enabled = true
+# Client ID 可现场编辑; 留空或占位值由应用回落出厂硬件 ID (LORRYCRANE-<16 位 HEX>;
+# 芯片序列号优先 (整串十六进制大写或 SHA-256 前 16 位), 无序列号用整 12 位 MAC, 跨重刷/删库不变)
+client_id = ""
+# 用户名 (设备自治凭据; 留空 = 等待配置, 不建连)
+username = ""
+# 密码 (设备自治凭据; 留空 = 等待配置, 不建连)
+password = ""
+
+# 实时数据遥测 (重量/幅度/高度/实时传感器信息), 每 10 秒上报一次;
+# 老设备缺此段时按 enabled=false / interval_ms=10000 运行
+[telemetry]
+# 遥测开关 (false = MQTT 仅用于 OTA, 不上报遥测)
+enabled = false
+# 上报间隔 (ms; 下限 100, 配置更小值按 100 生效)
+interval_ms = 10000

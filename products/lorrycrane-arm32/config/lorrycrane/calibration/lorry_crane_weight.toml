@@ -1,0 +1,21 @@
+# composed-by: config-compose.py
+# layers: skeleton:truckcrane vehicle:lorrycrane
+# class: versioned
+# 随车吊重量标定：出厂空组模板（当前 v2 多臂长格式）。
+# 空载组按臂长写 [[weight.empty_groups]]（M_empty = a_nm·cosθ + 摩擦曲线 M_fric(θ)）；
+# 重载组按臂长写 [[weight.loaded_groups]]（上行/下行两条 0.1° 越力曲线）。
+# 顶层 empty_groups / loaded_groups / skipped_boom_groups 三键必须存在（空数组合法）：
+# 缺任一键的文件会被判为旧格式，整份按未标定处理并提示重做。
+# [weight.empty] 与 [weight.groups] 是 legacy 字段，v2 数组非空时不参与运行时查询。
+[weight]
+correction_a = 1.0
+correction_b = 0.0
+loaded_calibrated = false
+skipped_boom_groups = []
+groups = []
+empty_groups = []
+loaded_groups = []
+
+[weight.empty]
+calibrated = false
+a_nm = 0.0
